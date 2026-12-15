@@ -1,0 +1,399 @@
+package model
+
+type Project struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Genre       string `json:"genre"`
+	Tone        string `json:"tone"`
+	POV         string `json:"pov"`
+	TargetWords int    `json:"target_words"`
+	Prohibitions string `json:"prohibitions"`
+	StyleGuide  string `json:"style_guide"`
+	Brief       string `json:"brief"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type WorldRule struct {
+	ID        string   `json:"id"`
+	ProjectID string   `json:"project_id"`
+	Category  string   `json:"category"`
+	Title     string   `json:"title"`
+	Content   string   `json:"content"`
+	Priority  int      `json:"priority"` // 1 = iron rule (always injected), 2 = normal setting
+	Tags      []string `json:"tags"`
+	UpdatedAt string   `json:"updated_at"`
+}
+
+type Character struct {
+	ID          string   `json:"id"`
+	ProjectID   string   `json:"project_id"`
+	Name        string   `json:"name"`
+	Aliases     []string `json:"aliases"`
+	Role        string   `json:"role"` // protagonist, antagonist, supporting, minor
+	Faction     string   `json:"faction"`
+	Personality string   `json:"personality"`
+	Motivation  string   `json:"motivation"`
+	VoiceStyle  string   `json:"voice_style"`
+	Status      string   `json:"status"` // alive, injured, missing, dead
+	Location    string   `json:"location"`
+	PowerLevel  string   `json:"power_level"`
+	Knowledge   string   `json:"knowledge"`
+	Notes       string   `json:"notes"`
+	UpdatedAt   string   `json:"updated_at"`
+}
+
+type Item struct {
+	ID               string `json:"id"`
+	ProjectID        string `json:"project_id"`
+	Name             string `json:"name"`
+	Category         string `json:"category"`
+	Grade            string `json:"grade"`
+	Description      string `json:"description"`
+	OwnerCharacterID string `json:"owner_character_id"`
+	Location         string `json:"location"`
+	Quantity         int    `json:"quantity"`
+	Status           string `json:"status"` // intact, consumed, destroyed, lost
+	UpdatedAt        string `json:"updated_at"`
+}
+
+type Skill struct {
+	ID               string `json:"id"`
+	ProjectID        string `json:"project_id"`
+	Name             string `json:"name"`
+	Category         string `json:"category"`
+	OwnerCharacterID string `json:"owner_character_id"`
+	Description      string `json:"description"`
+	Prerequisites    string `json:"prerequisites"`
+	CostCooldown     string `json:"cost_cooldown"`
+	Proficiency      string `json:"proficiency"`
+	UpdatedAt        string `json:"updated_at"`
+}
+
+type TimelineEvent struct {
+	ID             string   `json:"id"`
+	ProjectID      string   `json:"project_id"`
+	StoryTime      string   `json:"story_time"`
+	SortOrder      int      `json:"sort_order"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	Location       string   `json:"location"`
+	ChapterID      string   `json:"chapter_id"`
+	CharacterIDs   []string `json:"character_ids"`
+	CausalParentID string   `json:"causal_parent_id"`
+	UpdatedAt      string   `json:"updated_at"`
+}
+
+type PlotHook struct {
+	ID                    string   `json:"id"`
+	ProjectID             string   `json:"project_id"`
+	Title                 string   `json:"title"`
+	Premise               string   `json:"premise"`
+	PayoffTiming          string   `json:"payoff_timing"` // immediate, near-term, mid-arc, slow-burn, endgame
+	Status                string   `json:"status"`        // seed, planted, advanced, resolved, superseded
+	PlantedChapter        int      `json:"planted_chapter"`
+	LastAdvancedChapter   int      `json:"last_advanced_chapter"`
+	ExpectedPayoffChapter int      `json:"expected_payoff_chapter"`
+	ResolvedChapter       int      `json:"resolved_chapter"`
+	RelatedEntities       []string `json:"related_entities"`
+	Notes                 string   `json:"notes"`
+	UpdatedAt             string   `json:"updated_at"`
+}
+
+type Volume struct {
+	ID                 string `json:"id"`
+	ProjectID          string `json:"project_id"`
+	SortOrder          int    `json:"sort_order"`
+	Title              string `json:"title"`
+	Summary            string `json:"summary"`
+	EndState           string `json:"end_state"`
+	IrreversibleChange string `json:"irreversible_change"`
+	CreatedAt          string `json:"created_at"`
+}
+
+type BoundEntities struct {
+	CharacterIDs []string `json:"character_ids"`
+	ItemIDs      []string `json:"item_ids"`
+	SkillIDs     []string `json:"skill_ids"`
+	HookIDs      []string `json:"hook_ids"`
+	RuleIDs      []string `json:"rule_ids"`
+}
+
+type Chapter struct {
+	ID            string         `json:"id"`
+	ProjectID     string         `json:"project_id"`
+	VolumeID      string         `json:"volume_id"`
+	ChapterNumber int            `json:"chapter_number"`
+	Title         string         `json:"title"`
+	Outline       string         `json:"outline"`
+	Memo          string         `json:"memo"`
+	DraftContent  string         `json:"draft_content"`
+	CanonContent  string         `json:"canon_content"`
+	Summary       string         `json:"summary"`
+	WordCount     int            `json:"word_count"`
+	Status        string         `json:"status"` // planned, drafted, audited, committed
+	BoundEntities BoundEntities  `json:"bound_entities"`
+	AuditReport   *AuditReport   `json:"audit_report"`
+	PendingDiff   *StateDiff     `json:"pending_diff"`
+	UpdatedAt     string         `json:"updated_at"`
+}
+
+type ChapterRevision struct {
+	ID        string `json:"id"`
+	ChapterID string `json:"chapter_id"`
+	Kind      string `json:"kind"` // draft, revise, commit, restore
+	Content   string `json:"content"`
+	WordCount int    `json:"word_count"`
+	Note      string `json:"note"`
+	CreatedAt string `json:"created_at"`
+}
+
+type StateSnapshot struct {
+	ID            string `json:"id"`
+	ProjectID     string `json:"project_id"`
+	ChapterID     string `json:"chapter_id"`
+	ChapterNumber int    `json:"chapter_number"`
+	SnapshotJSON  string `json:"snapshot_json"`
+	CreatedAt     string `json:"created_at"`
+}
+
+type SearchHit struct {
+	ChapterID string `json:"chapter_id"`
+	Title     string `json:"title"`
+	Snippet   string `json:"snippet"`
+}
+
+// --- Audit & Settler structured outputs ---
+
+type AuditFinding struct {
+	Code        string `json:"code"`
+	Dimension   string `json:"dimension"`
+	Severity    string `json:"severity"` // blocking, warning, note
+	Scope       string `json:"scope"`    // local, structural
+	LineStart   int    `json:"line_start"`
+	LineEnd     int    `json:"line_end"`
+	Quote       string `json:"quote"`
+	ConflictRef string `json:"conflict_ref"`
+	Reason      string `json:"reason"`
+	Suggestion  string `json:"suggestion"`
+}
+
+type AuditReport struct {
+	Summary  string         `json:"summary"`
+	Findings []AuditFinding `json:"findings"`
+}
+
+type CharacterUpdate struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name,omitempty"`
+	Status     *string `json:"status,omitempty"`
+	Location   *string `json:"location,omitempty"`
+	PowerLevel *string `json:"power_level,omitempty"`
+	Knowledge  *string `json:"knowledge,omitempty"`
+	Notes      *string `json:"notes,omitempty"`
+}
+
+type ItemUpdate struct {
+	ID               string  `json:"id"`
+	Name             string  `json:"name,omitempty"`
+	OwnerCharacterID *string `json:"owner_character_id,omitempty"`
+	Location         *string `json:"location,omitempty"`
+	Quantity         *int    `json:"quantity,omitempty"`
+	Status           *string `json:"status,omitempty"`
+}
+
+type SkillUpdate struct {
+	ID               string  `json:"id"`
+	Name             string  `json:"name,omitempty"`
+	OwnerCharacterID *string `json:"owner_character_id,omitempty"`
+	Proficiency      *string `json:"proficiency,omitempty"`
+	Description      *string `json:"description,omitempty"`
+}
+
+type HookUpdate struct {
+	ID            string  `json:"id"`
+	Title         string  `json:"title,omitempty"`
+	Status        *string `json:"status,omitempty"` // planted, advanced, resolved, superseded
+	Notes         *string `json:"notes,omitempty"`
+}
+
+type NewTimelineEvent struct {
+	StoryTime      string   `json:"story_time"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
+	Location       string   `json:"location"`
+	CharacterIDs   []string `json:"character_ids"`
+	CausalParentID string   `json:"causal_parent_id"`
+}
+
+type StateDiff struct {
+	ChapterSummary   string             `json:"chapter_summary"`
+	CharacterUpdates []CharacterUpdate  `json:"character_updates"`
+	NewCharacters    []Character        `json:"new_characters"`
+	ItemUpdates      []ItemUpdate       `json:"item_updates"`
+	NewItems         []Item             `json:"new_items"`
+	SkillUpdates     []SkillUpdate      `json:"skill_updates"`
+	NewSkills        []Skill            `json:"new_skills"`
+	TimelineEvents   []NewTimelineEvent `json:"timeline_events"`
+	HookUpdates      []HookUpdate       `json:"hook_updates"`
+	NewHooks         []PlotHook         `json:"new_hooks"`
+}
+
+type CommitResult struct {
+	Chapter  Chapter  `json:"chapter"`
+	Warnings []string `json:"warnings"`
+}
+
+type ArchitectDraft struct {
+	WorldRules     []WorldRule     `json:"world_rules"`
+	Characters     []Character     `json:"characters"`
+	Items          []Item          `json:"items"`
+	Skills         []Skill         `json:"skills"`
+	TimelineEvents []TimelineEvent `json:"timeline_events"`
+	PlotHooks      []PlotHook      `json:"plot_hooks"`
+	Volumes        []Volume        `json:"volumes"`
+}
+
+// --- Settings & Usage ---
+
+type LLMProvider struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	APIFormat string   `json:"api_format"` // openai_chat, anthropic_messages
+	BaseURL   string   `json:"base_url"`
+	APIKey    string   `json:"api_key"`
+	Models    []string `json:"models"`
+	IsDefault bool     `json:"is_default"`
+	CreatedAt string   `json:"created_at"`
+}
+
+type RoleRoute struct {
+	Role             string  `json:"role"` // architect, planner, writer, auditor, reviser, settler
+	ProviderID       string  `json:"provider_id"`
+	Model            string  `json:"model"`
+	Temperature      float64 `json:"temperature"`
+	MaxTokens        int     `json:"max_tokens"`
+	InputPricePer1M  float64 `json:"input_price_per_1m"`
+	OutputPricePer1M float64 `json:"output_price_per_1m"`
+}
+
+type PromptTemplateInfo struct {
+	Role          string `json:"role"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	Sources       string `json:"sources"`
+	DefaultPrompt string `json:"default_prompt"`
+	CustomPrompt  string `json:"custom_prompt"`
+	ActivePrompt  string `json:"active_prompt"`
+	IsCustomized  bool   `json:"is_customized"`
+	UpdatedAt     string `json:"updated_at"`
+}
+
+type TokenUsageRecord struct {
+	ID               string  `json:"id"`
+	ProjectID        string  `json:"project_id"`
+	ChapterID        string  `json:"chapter_id"`
+	Role             string  `json:"role"`
+	ProviderID       string  `json:"provider_id"`
+	Model            string  `json:"model"`
+	PromptTokens     int     `json:"prompt_tokens"`
+	CompletionTokens int     `json:"completion_tokens"`
+	EstimatedCost    float64 `json:"estimated_cost"`
+	CreatedAt        string  `json:"created_at"`
+}
+
+type RoleUsageSummary struct {
+	Role             string  `json:"role"`
+	Calls            int     `json:"calls"`
+	PromptTokens     int     `json:"prompt_tokens"`
+	CompletionTokens int     `json:"completion_tokens"`
+	EstimatedCost    float64 `json:"estimated_cost"`
+}
+
+type UsageStats struct {
+	TotalCalls            int                `json:"total_calls"`
+	TotalPromptTokens     int                `json:"total_prompt_tokens"`
+	TotalCompletionTokens int                `json:"total_completion_tokens"`
+	TotalEstimatedCost    float64            `json:"total_estimated_cost"`
+	ByRole                []RoleUsageSummary `json:"by_role"`
+	Recent                []TokenUsageRecord `json:"recent"`
+}
+
+type ContextPreview struct {
+	ChapterID    string `json:"chapter_id"`
+	SystemPrompt string `json:"system_prompt"`
+	UserContext  string `json:"user_context"`
+	CharCount    int    `json:"char_count"`
+}
+
+// --- Topology Graph & Relations ---
+
+type EntityRelation struct {
+	ID         string `json:"id"`
+	ProjectID  string `json:"project_id"`
+	SourceType string `json:"source_type"` // character, item, skill, hook, timeline
+	SourceID   string `json:"source_id"`
+	TargetType string `json:"target_type"`
+	TargetID   string `json:"target_id"`
+	Label      string `json:"label"`
+	Strength   int    `json:"strength"` // 1..5
+	Notes      string `json:"notes"`
+	UpdatedAt  string `json:"updated_at"`
+}
+
+type TopologyNode struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"` // character, item, skill, hook, timeline
+	Label    string `json:"label"`
+	Subtitle string `json:"subtitle"`
+	Status   string `json:"status"`
+}
+
+type TopologyEdge struct {
+	ID       string `json:"id"`
+	SourceID string `json:"source_id"`
+	TargetID string `json:"target_id"`
+	Label    string `json:"label"`
+	Strength int    `json:"strength"`
+	Notes    string `json:"notes"`
+	Inferred bool   `json:"inferred"`
+}
+
+type TopologyGraph struct {
+	Nodes []TopologyNode `json:"nodes"`
+	Edges []TopologyEdge `json:"edges"`
+}
+
+// --- Immersive Walk / Interview / Timeline Simulation ---
+
+type WalkMessage struct {
+	Role      string `json:"role"` // user, assistant
+	Content   string `json:"content"`
+	CreatedAt string `json:"created_at"`
+}
+
+type WalkHarvestResult struct {
+	ChapterMemo    string           `json:"chapter_memo"`
+	WorldRules     []WorldRule      `json:"world_rules"`
+	Characters     []Character      `json:"characters"`
+	Items          []Item           `json:"items"`
+	Skills         []Skill          `json:"skills"`
+	TimelineEvents []TimelineEvent  `json:"timeline_events"`
+	PlotHooks      []PlotHook       `json:"plot_hooks"`
+	Relations      []EntityRelation `json:"relations"`
+}
+
+type WalkSession struct {
+	ID               string             `json:"id"`
+	ProjectID        string             `json:"project_id"`
+	ChapterID        string             `json:"chapter_id"`
+	Mode             string             `json:"mode"` // roleplay, timeline, interview
+	Persona          string             `json:"persona"`
+	AnchorTimelineID string             `json:"anchor_timeline_id"`
+	Title            string             `json:"title"`
+	Messages         []WalkMessage      `json:"messages"`
+	Harvest          *WalkHarvestResult `json:"harvest"`
+	CreatedAt        string             `json:"created_at"`
+	UpdatedAt        string             `json:"updated_at"`
+}
+

@@ -1,0 +1,81 @@
+import { useEffect, useState } from "react";
+import { api } from "./api/client";
+import type { Project } from "./api/types";
+import { useAppStore } from "./store/useAppStore";
+import { FloatingNav } from "./components/FloatingNav";
+import { BookRibbon } from "./components/BookRibbon";
+import { ProjectsPage } from "./pages/ProjectsPage";
+import { BiblePage } from "./pages/BiblePage";
+import { TopologyPage } from "./pages/TopologyPage";
+import { OutlinePage } from "./pages/OutlinePage";
+import { WalkPage } from "./pages/WalkPage";
+import { StudioPage } from "./pages/StudioPage";
+import { SettingsPage } from "./pages/SettingsPage";
+
+export default function App() {
+  const { activeTab, currentProjectId, setProjectId, toast, clearToast } = useAppStore();
+  const [projects, setProjects] = useState<Project[]>([]);
+
+  const reloadProjects = async () => {
+    try {
+      const list = await api.listProjects();
+      setProjects(list);
+      const qingming = list.find((p) => p.title === "青冥录");
+      if (!currentProjectId && list.length > 0) {
+        setProjectId((qingming ?? list[0]).id);
+      } else if (currentProjectId && list.length > 0 && !list.some((p) => p.id === currentProjectId)) {
+        setProjectId((qingming ?? list[0]).id);
+      }
+    } catch {
+      // handled on page level
+    }
+  };
+
+  useEffect(() => {
+    void reloadProjects();
+  }, []);
+
+  const currentProject = projects.find((p) => p.id === currentProjectId) ?? null;
+  const isFullBleed = activeTab === "studio" || activeTab === "topology" || activeTab === "walk";
+
+  return (
+    <div className="min-h-screen bg-[#F6F7F9] text-slate-900">
+      <FloatingNav projects={projects} />
+      <BookRibbon project={currentProject} />
+
+      <main
+        className={
+          isFullBleed
+            ? "w-full pl-[72px]"
+            : "mx-auto w-full max-w-[1440px] py-6 pr-6 pl-20 md:pr-10 md:pl-24"
+        }
+      >
+        {activeTab === "projects" && (
+          <ProjectsPage projects={projects} onRefresh={reloadProjects} />
+        )}
+        {activeTab === "bible" && <BiblePage project={currentProject} />}
+        {activeTab === "topology" && <TopologyPage project={currentProject} />}
+        {activeTab === "outline" && <OutlinePage project={currentProject} />}
+        {activeTab === "walk" && <WalkPage project={currentProject} />}
+        {activeTab === "studio" && <StudioPage project={currentProject} />}
+        {activeTab === "settings" && <SettingsPage project={currentProject} />}
+      </main>
+
+      {toast && (
+        <div
+          role="status"
+          onClick={clearToast}
+          className={`fixed right-5 bottom-5 z-50 cursor-pointer rounded-xl border px-4 py-2.5 text-sm font-medium text-white shadow-[0_12px_30px_rgba(15,23,42,0.18)] transition-all ${
+            toast.kind === "error"
+              ? "border-red-700 bg-red-600"
+              : toast.kind === "success"
+                ? "border-emerald-700 bg-emerald-600"
+                : "border-slate-800 bg-slate-900"
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+    </div>
+  );
+}

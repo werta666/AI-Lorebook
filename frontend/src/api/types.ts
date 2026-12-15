@@ -1,0 +1,381 @@
+export interface Project {
+  id: string;
+  title: string;
+  genre: string;
+  tone: string;
+  pov: string;
+  target_words: number;
+  prohibitions: string;
+  style_guide: string;
+  brief: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorldRule {
+  id: string;
+  project_id: string;
+  category: string;
+  title: string;
+  content: string;
+  priority: number;
+  tags: string[];
+  updated_at: string;
+}
+
+export interface Character {
+  id: string;
+  project_id: string;
+  name: string;
+  aliases: string[];
+  role: string;
+  faction: string;
+  personality: string;
+  motivation: string;
+  voice_style: string;
+  status: string;
+  location: string;
+  power_level: string;
+  knowledge: string;
+  notes: string;
+  updated_at: string;
+}
+
+export interface Item {
+  id: string;
+  project_id: string;
+  name: string;
+  category: string;
+  grade: string;
+  description: string;
+  owner_character_id: string;
+  location: string;
+  quantity: number;
+  status: string;
+  updated_at: string;
+}
+
+export interface Skill {
+  id: string;
+  project_id: string;
+  name: string;
+  category: string;
+  owner_character_id: string;
+  description: string;
+  prerequisites: string;
+  cost_cooldown: string;
+  proficiency: string;
+  updated_at: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  project_id: string;
+  story_time: string;
+  sort_order: number;
+  title: string;
+  description: string;
+  location: string;
+  chapter_id: string;
+  character_ids: string[];
+  causal_parent_id: string;
+  updated_at: string;
+}
+
+export interface PlotHook {
+  id: string;
+  project_id: string;
+  title: string;
+  premise: string;
+  payoff_timing: string;
+  status: string;
+  planted_chapter: number;
+  last_advanced_chapter: number;
+  expected_payoff_chapter: number;
+  resolved_chapter: number;
+  related_entities: string[];
+  notes: string;
+  updated_at: string;
+}
+
+export interface Volume {
+  id: string;
+  project_id: string;
+  sort_order: number;
+  title: string;
+  summary: string;
+  end_state: string;
+  irreversible_change: string;
+  created_at: string;
+}
+
+export interface BoundEntities {
+  character_ids: string[];
+  item_ids: string[];
+  skill_ids: string[];
+  hook_ids: string[];
+  rule_ids: string[];
+}
+
+export interface AuditFinding {
+  code: string;
+  dimension: string;
+  severity: "blocking" | "warning" | "note";
+  scope: "local" | "structural";
+  line_start: number;
+  line_end: number;
+  quote: string;
+  conflict_ref: string;
+  reason: string;
+  suggestion: string;
+}
+
+export interface AuditReport {
+  summary: string;
+  findings: AuditFinding[];
+}
+
+export interface CharacterUpdate {
+  id: string;
+  name?: string;
+  status?: string | null;
+  location?: string | null;
+  power_level?: string | null;
+  knowledge?: string | null;
+  notes?: string | null;
+}
+
+export interface ItemUpdate {
+  id: string;
+  name?: string;
+  owner_character_id?: string | null;
+  location?: string | null;
+  quantity?: number | null;
+  status?: string | null;
+}
+
+export interface SkillUpdate {
+  id: string;
+  name?: string;
+  owner_character_id?: string | null;
+  proficiency?: string | null;
+  description?: string | null;
+}
+
+export interface HookUpdate {
+  id: string;
+  title?: string;
+  status?: string | null;
+  notes?: string | null;
+}
+
+export interface NewTimelineEvent {
+  story_time: string;
+  title: string;
+  description: string;
+  location: string;
+  character_ids: string[];
+  causal_parent_id: string;
+}
+
+export interface StateDiff {
+  chapter_summary: string;
+  character_updates: CharacterUpdate[];
+  new_characters: Partial<Character>[];
+  item_updates: ItemUpdate[];
+  new_items: Partial<Item>[];
+  skill_updates: SkillUpdate[];
+  new_skills: Partial<Skill>[];
+  timeline_events: NewTimelineEvent[];
+  hook_updates: HookUpdate[];
+  new_hooks: Partial<PlotHook>[];
+}
+
+export interface Chapter {
+  id: string;
+  project_id: string;
+  volume_id: string;
+  chapter_number: number;
+  title: string;
+  outline: string;
+  memo: string;
+  draft_content: string;
+  canon_content: string;
+  summary: string;
+  word_count: number;
+  status: string;
+  bound_entities: BoundEntities;
+  audit_report: AuditReport | null;
+  pending_diff: StateDiff | null;
+  updated_at: string;
+}
+
+export interface ChapterRevision {
+  id: string;
+  chapter_id: string;
+  kind: string;
+  content: string;
+  word_count: number;
+  note: string;
+  created_at: string;
+}
+
+export interface StateSnapshot {
+  id: string;
+  project_id: string;
+  chapter_id: string;
+  chapter_number: number;
+  snapshot_json: string;
+  created_at: string;
+}
+
+export interface SearchHit {
+  chapter_id: string;
+  title: string;
+  snippet: string;
+}
+
+export interface ArchitectDraft {
+  world_rules: Partial<WorldRule>[];
+  characters: Partial<Character>[];
+  items: Partial<Item>[];
+  skills: Partial<Skill>[];
+  timeline_events: Partial<TimelineEvent>[];
+  plot_hooks: Partial<PlotHook>[];
+  volumes: Partial<Volume>[];
+}
+
+export interface LLMProvider {
+  id: string;
+  name: string;
+  api_format: "openai_chat" | "anthropic_messages";
+  base_url: string;
+  api_key: string;
+  models: string[];
+  is_default: boolean;
+  created_at: string;
+}
+
+export interface RoleRoute {
+  role: string;
+  provider_id: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  input_price_per_1m: number;
+  output_price_per_1m: number;
+}
+
+export interface PromptTemplateInfo {
+  role: string;
+  title: string;
+  description: string;
+  sources: string;
+  default_prompt: string;
+  custom_prompt: string;
+  active_prompt: string;
+  is_customized: boolean;
+  updated_at: string;
+}
+
+export interface UsageStats {
+  total_calls: number;
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  total_estimated_cost: number;
+  by_role: {
+    role: string;
+    calls: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    estimated_cost: number;
+  }[];
+  recent: {
+    id: string;
+    role: string;
+    model: string;
+    prompt_tokens: number;
+    completion_tokens: number;
+    estimated_cost: number;
+    created_at: string;
+  }[];
+}
+
+export interface ContextPreview {
+  chapter_id: string;
+  system_prompt: string;
+  user_context: string;
+  char_count: number;
+}
+
+export type EntityType = "character" | "item" | "skill" | "hook" | "timeline";
+
+export interface EntityRelation {
+  id: string;
+  project_id: string;
+  source_type: EntityType;
+  source_id: string;
+  target_type: EntityType;
+  target_id: string;
+  label: string;
+  strength: number;
+  notes: string;
+  updated_at: string;
+}
+
+export interface TopologyNode {
+  id: string;
+  type: EntityType;
+  label: string;
+  subtitle: string;
+  status: string;
+}
+
+export interface TopologyEdge {
+  id: string;
+  source_id: string;
+  target_id: string;
+  label: string;
+  strength: number;
+  notes: string;
+  inferred: boolean;
+}
+
+export interface TopologyGraph {
+  nodes: TopologyNode[];
+  edges: TopologyEdge[];
+}
+
+export type WalkMode = "roleplay" | "timeline" | "interview";
+
+export interface WalkMessage {
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+}
+
+export interface WalkHarvestResult {
+  chapter_memo: string;
+  world_rules: Partial<WorldRule>[];
+  characters: Partial<Character>[];
+  items: Partial<Item>[];
+  skills: Partial<Skill>[];
+  timeline_events: Partial<TimelineEvent>[];
+  plot_hooks: Partial<PlotHook>[];
+  relations: Partial<EntityRelation>[];
+}
+
+export interface WalkSession {
+  id: string;
+  project_id: string;
+  chapter_id: string;
+  mode: WalkMode;
+  persona: string;
+  anchor_timeline_id: string;
+  title: string;
+  messages: WalkMessage[];
+  harvest: WalkHarvestResult | null;
+  created_at: string;
+  updated_at: string;
+}
+

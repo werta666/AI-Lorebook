@@ -1,0 +1,18 @@
+# Runtime data & secrets (SQLite DB holds user API keys)
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+
+# Compiled binaries & build outputs
+*.exe
+backend/storyforge-server
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store
+Thumbs.db

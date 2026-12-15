@@ -1,0 +1,157 @@
+package api
+
+import (
+	"io"
+	"net/http"
+
+	"storyforge/backend/internal/model"
+	"storyforge/backend/internal/prompt"
+)
+
+func (s *Server) handleContextPreview(w http.ResponseWriter, r *http.Request) {
+	out, err := prompt.BuildChapterContext(r.Context(), s.store, r.PathValue("id"), r.URL.Query().Get("q"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleAIArchitect(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Brief string `json:"brief"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	draft, err := s.orch.RunArchitect(r.Context(), r.PathValue("id"), req.Brief)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, draft)
+}
+
+func (s *Server) handleAIArchitectApply(w http.ResponseWriter, r *http.Request) {
+	var draft model.ArchitectDraft
+	if err := decodeBody(r, &draft); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.ApplyArchitectDraft(r.Context(), r.PathValue("id"), draft); err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"applied": true})
+}
+
+func (s *Server) handleAIPlan(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Instruction string `json:"instruction"`
+		SearchQuery string `json:"search_query"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ch, err := s.orch.RunPlanner(r.Context(), r.PathValue("id"), req.Instruction, req.SearchQuery)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ch)
+}
+
+func (s *Server) handleAIWriteSSE(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Instruction string `json:"instruction"`
+		SearchQuery string `json:"search_query"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, _ := w.(http.Flusher)
+
+	ch, err := s.orch.RunWriterStream(r.Context(), r.PathValue("id"), req.Instruction, req.SearchQuery, func(delta string) error {
+		writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
+		return nil
+	})
+	if err != nil {
+		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
+		return
+	}
+	writeSSEEvent(w, flusher, "done", ch)
+}
+
+func (s *Server) handleAIAudit(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SearchQuery string `json:"search_query"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ch, err := s.orch.RunAuditor(r.Context(), r.PathValue("id"), req.SearchQuery)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ch)
+}
+
+func (s *Server) handleAIReviseSSE(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Mode         string   `json:"mode"`
+		FindingCodes []string `json:"finding_codes"`
+		Instruction  string   `json:"instruction"`
+		SearchQuery  string   `json:"search_query"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, _ := w.(http.Flusher)
+
+	ch, err := s.orch.RunReviserStream(r.Context(), r.PathValue("id"), req.Mode, req.FindingCodes, req.Instruction, req.SearchQuery, func(delta string) error {
+		writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
+		return nil
+	})
+	if err != nil {
+		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
+		return
+	}
+	writeSSEEvent(w, flusher, "done", ch)
+}
+
+func (s *Server) handleAISettle(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.orch.RunSettler(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ch)
+}
+
+func (s *Server) handleCommitChapter(w http.ResponseWriter, r *http.Request) {
+	var diff model.StateDiff
+	if err := decodeBody(r, &diff); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := s.store.CommitChapter(r.Context(), r.PathValue("id"), diff)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
