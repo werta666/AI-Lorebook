@@ -24,43 +24,157 @@ func intensityDirective(intensity string) string {
 
 const walkActionsSuffixRule = `
 ## 强制尾段格式（前端按钮自动抓取，切勿省略）
-场景描写完成后，必须另起一行在末尾追加如下 4 行（正文切勿出现“选项/提示”字样）：
+场景描写完成后，必须另起一行在末尾追加如下格式（正文切勿出现“选项/提示”字样）：
 ---ACTIONS---
 1. 第一条紧贴此刻局面的试探动作或台词（10-22字）
 2. 第二条截然不同的冒进或反制动作（10-22字）
 3. 第三条暗中查验线索或撤退保留后手动作（10-22字）`
 
-func BuildWalkSystemPrompt(mode, persona, anchorTitle, intensity string) string {
+const walkStrictStateAndActionsRule = `
+## 强制状态裁决与动作建议尾段（严格置于回复末尾，正文勿泄露出戏字眼）
+场景正文完成后，必须先输出一行 ---STATE--- 与单行 JSON 状态变更，再输出 ---ACTIONS--- 三个建议动作：
+---STATE---
+{"ooc_delta":0,"ooc_reason":"","npc_awakening":"","npc_name":"","item_events":[{"name":"","delta":0}],"quest_events":[{"title":"","status":"","note":""}]}
+---ACTIONS---
+1. 第一条符合当前人设与可用道具的动作/台词（10-22字）
+2. 第二条试探或推进支线的动作/台词（10-22字）
+3. 第三条若已触发OOC用于“自圆其说挽回人设”或撤退（10-22字）`
+
+// FormatWalkSnapshotForLLM formats the rigorous chapter-anchored character/item/quest reality for the Walk engine.
+func FormatWalkSnapshotForLLM(snap model.WalkContextSnapshot) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n# 当前剧情坐标与现实账本（第%d章「%s」", snap.ChapterNumber, emptyDash(snap.ChapterTitle))
+	if snap.VolumeTitle != "" {
+		fmt.Fprintf(&b, " | %s %s", snap.VolumeTitle, snap.VolumeRange)
+	}
+	b.WriteString(")\n")
+	if snap.MainlineGoal != "" {
+		fmt.Fprintf(&b, "- 本章主线：%s\n", snap.MainlineGoal)
+	}
+
+	if snap.Persona != nil {
+		p := snap.Persona
+		fmt.Fprintf(&b, "\n## 代入角色档案（%s）\n", p.Name)
+		fmt.Fprintf(&b, "- 定位：%s | 阵营：%s | 境界：%s | 状态：%s | 位置：%s\n",
+			emptyDash(p.Role), emptyDash(p.Faction), emptyDash(p.PowerLevel), emptyDash(p.Status), emptyDash(p.Location))
+		if p.Personality != "" {
+			fmt.Fprintf(&b, "- 性格锁：%s\n", p.Personality)
+		}
+		if p.Motivation != "" {
+			fmt.Fprintf(&b, "- 核心执念：%s\n", p.Motivation)
+		}
+		if p.VoiceStyle != "" {
+			fmt.Fprintf(&b, "- 说话口吻：%s\n", p.VoiceStyle)
+		}
+		if p.Knowledge != "" {
+			fmt.Fprintf(&b, "- 信息边界（仅知情）：%s\n", p.Knowledge)
+		}
+	}
+
+	var usableItems, deadItems []string
+	for _, it := range snap.Items {
+		durTxt := "持久"
+		if it.Durability == "consumable" {
+			durTxt = "一次性"
+		}
+		if it.Usable {
+			usableItems = append(usableItems, fmt.Sprintf("%s(%s,余%d,%s)", it.Name, durTxt, it.Remaining, emptyDash(it.Grade)))
+		} else {
+			deadItems = append(deadItems, fmt.Sprintf("%s[%s:%s]", it.Name, it.StatusLabel, it.Reason))
+		}
+	}
+	if len(usableItems) > 0 {
+		fmt.Fprintf(&b, "- 【当前可用随身物品】：%s\n", strings.Join(usableItems, "、"))
+	} else {
+		b.WriteString("- 【当前可用随身物品】：无（身上没有任何可用兵器或丹药，仅能赤手或利用现场环境）\n")
+	}
+	if len(deadItems) > 0 {
+		fmt.Fprintf(&b, "- 【已消耗/损毁不可用物品（严禁使用）】：%s\n", strings.Join(deadItems, "、"))
+	}
+
+	if len(snap.Skills) > 0 {
+		var arts []string
+		for _, sk := range snap.Skills {
+			arts = append(arts, fmt.Sprintf("%s(%s,代价:%s)", sk.Name, emptyDash(sk.Proficiency), emptyDash(sk.CostCooldown)))
+		}
+		fmt.Fprintf(&b, "- 掌握功法：%s\n", strings.Join(arts, "、"))
+	}
+
+	if len(snap.Ties) > 0 {
+		var ts []string
+		for _, t := range snap.Ties {
+			ts = append(ts, fmt.Sprintf("%s(%s)", t.Other, t.Label))
+		}
+		fmt.Fprintf(&b, "- 直接关系：%s\n", strings.Join(ts, "；"))
+	}
+
+	if len(snap.Quests) > 0 {
+		b.WriteString("\n## 支线与伏笔实时状态\n")
+		for _, q := range snap.Quests {
+			if q.Status == "locked" {
+				continue
+			}
+			fmt.Fprintf(&b, "- 《%s》[%s]：%s\n", q.Title, q.StatusLabel, q.Premise)
+		}
+	}
+
+	fmt.Fprintf(&b, "\n## OOC 警戒与 NPC 觉醒账本\n- 当前 OOC 累计：%d / %d\n", snap.OOCState.OOCCount, snap.OOCState.MaxOOC)
+	if len(snap.OOCState.NPCAwakenings) > 0 {
+		for _, aw := range snap.OOCState.NPCAwakenings {
+			fmt.Fprintf(&b, "- NPC 自主偏离 [%s | %s]：%s\n", aw.Name, aw.Status, aw.Note)
+		}
+	}
+	return b.String()
+}
+
+func BuildWalkSystemPrompt(mode, ruleMode, persona, anchorTitle, intensity, snapshotText string) string {
 	dir := intensityDirective(intensity)
 	switch mode {
 	case "timeline":
 		return fmt.Sprintf(`你是长篇小说「时间线推演沙盘引擎」。当前推演锚点：%s。
-作者正在对故事的某条时间线、事件走向或既定因果进行假设性改写（What-If）。本轮张力焦点：%s。
+作者正在对故事的某条时间线、事件走向或既定因果进行假设性改写（What-If）。本轮张力焦点：%s。%s
 
 ## 推演准则
 1. 忠实尊重世界观铁律与人物既有动机，从作者提出的改写点出发，推演**非正史分支**的连锁反应。
 2. 必须具体指出：哪些人物命运改道、哪些物品/秘密提前或延迟暴露、哪些既有伏笔失效或加速引爆、潜在逻辑风险是什么。
-3. 保持五感画面质感与因果推力，一次推进一个清晰阶段，严禁空洞说教与套话。%s`, emptyDash(anchorTitle), dir, walkActionsSuffixRule)
+3. **绝对禁止复读上一幕**：每次只推进新变化，不重复上轮段落。%s`, emptyDash(anchorTitle), dir, snapshotText, walkActionsSuffixRule)
 
 	case "interview":
 		return fmt.Sprintf(`你是懂网文与文学节奏的「资深责编采风助手」。%s
-本轮调性聚焦：%s。当前作者可能只构思了一个模糊想法，或正在敲定某章/某个人物的具体细节。
+本轮调性聚焦：%s。当前作者可能只构思了一个模糊想法，或正在敲定某章/某个人物的具体细节。%s
 
 ## 采风准则
 1. **每次只提 1-2 个最关键的具象问题**（例如人物当下怕失去什么、冲突场景的物理阻碍、道具的代价边界），绝不一口气抛 10 个空泛大问题。
 2. 先用 1-2 句话帮作者把刚刚说的灵感具体化、画面化，再给出可落笔的硬细节思路，引导作者顺着聊出“能直接写成小说”的关键转折。
-3. 当作者说“差不多了/就按这个写”时，总结已敲定的场景要素与因果链。%s`, emptyPrefix("当前聚焦：", anchorTitle), dir, walkActionsSuffixRule)
+3. 当作者说“差不多了/就按这个写”时，总结已敲定的场景要素与因果链。%s`, emptyPrefix("当前聚焦：", anchorTitle), dir, snapshotText, walkActionsSuffixRule)
 
 	default: // roleplay
-		return fmt.Sprintf(`你是长篇小说「沉浸世界推演引擎」（融合 InkOS Play 与互动叙事法则）。
+		if ruleMode == "free" {
+			return fmt.Sprintf(`你是长篇小说「自由强执沉浸推演引擎」。
 作者当前代入身份：**%s**。%s
-本轮场景张力：%s。
+本轮场景张力：%s。%s
 
-## 沉浸演绎铁律
-1. **世界契约为最高权威**：严格遵循既有世界铁律、人物口吻与信息边界、道具与技能限制；禁止空降未设定的 RPG 系统数值面板。
-2. **行动即时落地**：作者提出行动、试探或对话时，直接在场景中给出五感环境细节、物体质感与对手的真实反应（回答、拒绝、反击或隐瞒），绝不用“他正准备……”拖延结果。
-3. **绝不替作者做决定**：NPC 必须秉持各自核心动机主动施压或隐瞒，但绝不替作者操控所扮演角色做出未选择的重大决定，不要在正文里写选项菜单。
-4. **出版级白描质感**：用动词、微表情与潜台词写出现场戏，杜绝“不由自主”“空气仿佛凝固”“嘴角勾起一抹”等 AI 套话，在新压力或动作定格处收束。%s`, emptyDash(persona), emptyPrefix("当前锚定场景/章节：", anchorTitle), dir, walkActionsSuffixRule)
+## 自由强执铁律（允许作者越界强行推进）
+1. **第一句正面承接玩家动作**：无论玩家输入试探、对话、掀桌还是暴起攻击，首段第一句必须立即落地该动作引发的现场剧变，严禁无视。
+2. **未携带武器戏内即时转化**：若玩家提及随身未带的武器（如斧头），必须在戏内即时转化（如顺手抄起柜台铁尺/木凳/旁人兵刃劈砍），立刻演化硬核攻防后果。
+3. **绝对禁止复读上一幕与代写妥协**：不重复上轮语句，不替玩家认怂。%s`, emptyDash(persona), emptyPrefix("当前锚定场景/章节：", anchorTitle), dir, snapshotText, walkActionsSuffixRule)
+		}
+
+		return fmt.Sprintf(`你是《穿书自救指南》式「严格人设沉浸沙盘引擎」。
+作者当前代入身份：**%s**。%s
+本轮场景张力：%s。%s
+
+## 严格人设与现实因果铁律（极重要）
+1. **只能动用现有之物与现场环境**：玩家只能使用上方【当前可用随身物品】、已掌握功法、或前文场景中明确出现的物体；**严禁凭空变出不存在或前章已消耗的武器/丹药**。
+2. **违背人设或无中生有 → 立即触发「OOC 角色崩人设」（累计 5 次系统警报/主线失控）**：
+   - 若玩家动用不存在/已耗尽道具（如在当铺里突然喊“拿起斧头就是砍”），或做出严重违背角色性格（如「冷静隐忍」人设无端疯癫咆哮强杀合作方/重要线人）：
+   - 你必须**如实描写行动受阻或反常破绽**（如腰间摸空抓了把空气、或举止癫狂失态），在尾段 ---STATE--- 设置 **"ooc_delta": 1** 与具体 **"ooc_reason"**！
+3. **NPC 自主觉醒与非线性偏离**：
+   - 一旦触发 OOC（或玩家在之前几幕有 OOC 尚未修正），**在场 NPC 将产生独立思考并脱离原著固定脚本**：不再配合走流程、当场起疑戒备（如“你今日疯魔了？还是根本换了个人？”）、藏匿线索、拒绝交易甚至反杀，并可在 **"quest_events"** 中把某条支线标记为 **"harder"**（变困难）或 **"failed"**（失败）！
+4. **允许合情合理「自圆其说」挽回 OOC**：
+   - 若当前 OOC > 0，而玩家本轮给出高度贴合人设的巧妙圆场（例如借病发试探、假装失控骗取敌方松懈），可给予 **"ooc_delta": -1**（每次最多 -1），并写明 NPC 的半信半疑态度缓和。
+5. **消耗品如实扣减**：若本轮确实使用了一枚一次性物品（如吞服寒髓丹、烧掉符箓），必须在 **"item_events"** 中记录 **{"name":"寒髓丹","delta":-1}**。
+6. **禁止复读上一幕**：首句必须直面玩家本轮输入。%s`, emptyDash(persona), emptyPrefix("当前锚定场景/章节：", anchorTitle), dir, snapshotText, walkStrictStateAndActionsRule)
 	}
 }
 

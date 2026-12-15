@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -72,21 +73,65 @@ type WalkTurnRequest struct {
 	Input        string `json:"input"`
 	DirectorNote string `json:"director_note"`
 	Intensity    string `json:"intensity"`
+	RuleMode     string `json:"rule_mode"`
 }
 
 type WalkComposeRequest struct {
 	ChapterID    string `json:"chapter_id"`
 	ChapterTitle string `json:"chapter_title"`
+	CreateNew    bool   `json:"create_new"`
 	TargetWords  int    `json:"target_words"`
 	POV          string `json:"pov"`
 	Instruction  string `json:"instruction"`
 }
 
-func stripWalkActionsBlock(text string) string {
-	if idx := strings.Index(text, "---ACTIONS---"); idx >= 0 {
-		return strings.TrimSpace(text[:idx])
+type walkStateDelta struct {
+	OOCDelta     int    `json:"ooc_delta"`
+	OOCReason    string `json:"ooc_reason"`
+	NPCAwakening string `json:"npc_awakening"`
+	NPCName      string `json:"npc_name"`
+	ItemEvents   []struct {
+		Name  string `json:"name"`
+		Delta int    `json:"delta"`
+	} `json:"item_events"`
+	QuestEvents []struct {
+		Title  string `json:"title"`
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	} `json:"quest_events"`
+}
+
+func stripWalkMetaBlocks(text string) string {
+	sIdx := strings.Index(text, "---STATE---")
+	aIdx := strings.Index(text, "---ACTIONS---")
+	cut := -1
+	if sIdx >= 0 && aIdx >= 0 {
+		cut = min(sIdx, aIdx)
+	} else if sIdx >= 0 {
+		cut = sIdx
+	} else if aIdx >= 0 {
+		cut = aIdx
+	}
+	if cut >= 0 {
+		return strings.TrimSpace(text[:cut])
 	}
 	return strings.TrimSpace(text)
+}
+
+func parseWalkStateBlock(raw string) *walkStateDelta {
+	sIdx := strings.Index(raw, "---STATE---")
+	if sIdx < 0 {
+		return nil
+	}
+	tail := raw[sIdx+len("---STATE---"):]
+	if aIdx := strings.Index(tail, "---ACTIONS---"); aIdx >= 0 {
+		tail = tail[:aIdx]
+	}
+	d, err := ExtractJSON[walkStateDelta](tail)
+	if err != nil {
+		return nil
+	}
+	return &d
 }
 
 func (o *Orchestrator) RunWalkTurnStream(ctx context.Context, sessionID, userInput string, onDelta func(string) error) (model.WalkSession, error) {
@@ -98,10 +143,19 @@ func (o *Orchestrator) RunWalkTurnStreamWithCallbacks(ctx context.Context, sessi
 	if err != nil {
 		return ws, err
 	}
+	if req.RuleMode == "free" || req.RuleMode == "strict_ooc" {
+		ws.RuleMode = req.RuleMode
+	}
+	if ws.RuleMode != "free" {
+		ws.RuleMode = "strict_ooc"
+	}
+
 	worldCtx, err := prompt.BuildWalkWorldContext(ctx, o.store, ws.ProjectID, ws.ChapterID)
 	if err != nil {
 		return ws, err
 	}
+	snap, _ := o.store.BuildWalkContextSnapshot(ctx, ws.ProjectID, ws.ChapterID, ws.Persona, ws.ID)
+	snapshotText := prompt.FormatWalkSnapshotForLLM(snap)
 
 	anchorTitle := ws.Title
 	if ws.AnchorTimelineID != "" {
@@ -114,13 +168,13 @@ func (o *Orchestrator) RunWalkTurnStreamWithCallbacks(ctx context.Context, sessi
 		}
 	}
 
-	sysPrompt := prompt.BuildWalkSystemPrompt(ws.Mode, ws.Persona, anchorTitle, req.Intensity) + "\n\n" + worldCtx
+	sysPrompt := prompt.BuildWalkSystemPrompt(ws.Mode, ws.RuleMode, ws.Persona, anchorTitle, req.Intensity, snapshotText) + "\n\n" + worldCtx
 
 	msgs := make([]llm.Message, 0, len(ws.Messages)+1)
 	for _, m := range ws.Messages {
 		content := m.Content
 		if m.Role == "assistant" {
-			content = stripWalkActionsBlock(content)
+			content = stripWalkMetaBlocks(content)
 		}
 		msgs = append(msgs, llm.Message{Role: m.Role, Content: content})
 	}
@@ -136,24 +190,99 @@ func (o *Orchestrator) RunWalkTurnStreamWithCallbacks(ctx context.Context, sessi
 	}
 
 	llmUserText := userText
+	if ws.Mode != "interview" {
+		if ws.RuleMode == "free" {
+			llmUserText = fmt.Sprintf(
+				"【本轮玩家明确行动（自由强执模式：首句正面承接动作并落地现场后果，严禁复读上一幕或代写妥协）】\n代入角色：%s\n玩家指令：%s",
+				ws.Persona, userText,
+			)
+		} else {
+			llmUserText = fmt.Sprintf(
+				"【本轮玩家明确行动（穿书严格人设+现实账本核验模式：核对性格与当前可用物品，违背则判 ooc_delta:+1 并触发 NPC 自主偏离；巧妙圆场则判 -1）】\n代入角色：%s\n当前OOC：%d/%d\n玩家指令：%s",
+				ws.Persona, ws.State.OOCCount, ws.State.MaxOOC, userText,
+			)
+		}
+	}
 	storedUserText := userText
 	if note := strings.TrimSpace(req.DirectorNote); note != "" {
-		llmUserText += "\n\n[幕后导演指令（仅指导本轮场景与NPC动向，不要在正文中复述指令）]：" + note
+		llmUserText += "\n[幕后导演指令（仅指导本轮场景与NPC动向，不要在正文中复述指令）]：" + note
 		storedUserText += "\n[导演指令] " + note
 	}
 	msgs = append(msgs, llm.Message{Role: "user", Content: llmUserText})
 
-	// Use planner role route for fast interactive storytelling
-	res, err := o.router.StreamRoleWithCallbacks(ctx, ws.ProjectID, ws.ChapterID, "planner", sysPrompt, msgs, cb)
+	// Use writer route (temp ~0.75) for vivid reactive roleplay/timeline, planner for interview
+	roleRoute := "writer"
+	if ws.Mode == "interview" {
+		roleRoute = "planner"
+	}
+	res, err := o.router.StreamRoleWithCallbacks(ctx, ws.ProjectID, ws.ChapterID, roleRoute, sysPrompt, msgs, cb)
 	if err != nil {
 		return ws, err
 	}
 
 	now := store.NowISO()
+	turnNum := (len(ws.Messages) / 2) + 1
 	ws.Messages = append(ws.Messages,
 		model.WalkMessage{Role: "user", Content: storedUserText, CreatedAt: now},
 		model.WalkMessage{Role: "assistant", Content: strings.TrimSpace(res.Content), CreatedAt: store.NowISO()},
 	)
+
+	if delta := parseWalkStateBlock(res.Content); delta != nil {
+		st := store.NormalizeWalkState(ws.State)
+		if ws.RuleMode == "strict_ooc" && delta.OOCDelta != 0 {
+			step := delta.OOCDelta
+			if step > 1 {
+				step = 1
+			} else if step < -1 {
+				step = -1
+			}
+			prevCount := st.OOCCount
+			nextCount := prevCount + step
+			if nextCount < 0 {
+				nextCount = 0
+			} else if nextCount > st.MaxOOC {
+				nextCount = st.MaxOOC
+			}
+			st.OOCCount = nextCount
+			st.OOCLogs = append(st.OOCLogs, model.WalkOOCLogEntry{
+				Turn:        turnNum,
+				Delta:       nextCount - prevCount,
+				Reason:      strings.TrimSpace(delta.OOCReason),
+				NPCReaction: strings.TrimSpace(delta.NPCAwakening),
+				CreatedAt:   now,
+			})
+		}
+		if strings.TrimSpace(delta.NPCAwakening) != "" {
+			npc := strings.TrimSpace(delta.NPCName)
+			if npc == "" {
+				npc = "在场角色"
+			}
+			st.NPCAwakenings = append(st.NPCAwakenings, model.WalkNPCAwakening{
+				Name:   npc,
+				Status: "shifted",
+				Note:   strings.TrimSpace(delta.NPCAwakening),
+			})
+		}
+		for _, ie := range delta.ItemEvents {
+			nm := strings.TrimSpace(ie.Name)
+			if nm != "" && ie.Delta != 0 {
+				st.ItemDeltas[nm] += ie.Delta
+			}
+		}
+		for _, qe := range delta.QuestEvents {
+			t := strings.TrimSpace(qe.Title)
+			sv := strings.TrimSpace(qe.Status)
+			if t != "" && (sv == "active" || sv == "harder" || sv == "failed" || sv == "completed") {
+				st.QuestOverrides[t] = model.WalkQuestOverride{
+					Title:  t,
+					Status: sv,
+					Note:   strings.TrimSpace(qe.Note),
+				}
+			}
+		}
+		ws.State = store.NormalizeWalkState(st)
+	}
+
 	return o.store.UpdateWalkSession(ctx, ws)
 }
 
@@ -166,11 +295,31 @@ func (o *Orchestrator) RewindWalkSession(ctx context.Context, sessionID string) 
 	if n == 0 {
 		return ws, nil
 	}
+	poppedTurn := (n + 1) / 2
 	if n >= 2 && ws.Messages[n-1].Role == "assistant" && ws.Messages[n-2].Role == "user" {
 		ws.Messages = ws.Messages[:n-2]
 	} else {
 		ws.Messages = ws.Messages[:n-1]
 	}
+	st := store.NormalizeWalkState(ws.State)
+	keptLogs := make([]model.WalkOOCLogEntry, 0, len(st.OOCLogs))
+	newCount := 0
+	for _, lg := range st.OOCLogs {
+		if lg.Turn >= poppedTurn {
+			continue
+		}
+		keptLogs = append(keptLogs, lg)
+		newCount += lg.Delta
+	}
+	if newCount < 0 {
+		newCount = 0
+	}
+	if newCount > st.MaxOOC {
+		newCount = st.MaxOOC
+	}
+	st.OOCLogs = keptLogs
+	st.OOCCount = newCount
+	ws.State = store.NormalizeWalkState(st)
 	return o.store.UpdateWalkSession(ctx, ws)
 }
 
@@ -187,8 +336,15 @@ func (o *Orchestrator) RunWalkComposeStreamWithCallbacks(ctx context.Context, se
 		return model.Chapter{}, err
 	}
 	targetChapterID := strings.TrimSpace(req.ChapterID)
-	if targetChapterID == "" {
+	if req.CreateNew {
+		targetChapterID = ""
+	} else if targetChapterID == "" {
 		targetChapterID = ws.ChapterID
+	}
+	if targetChapterID != "" {
+		if _, gerr := o.store.GetChapter(ctx, targetChapterID); errors.Is(gerr, store.ErrNotFound) {
+			targetChapterID = ""
+		}
 	}
 	worldCtx, err := prompt.BuildWalkWorldContext(ctx, o.store, ws.ProjectID, targetChapterID)
 	if err != nil {
@@ -206,7 +362,7 @@ func (o *Orchestrator) RunWalkComposeStreamWithCallbacks(ctx context.Context, se
 		text := strings.TrimSpace(m.Content)
 		if m.Role == "assistant" {
 			roleLabel = fmt.Sprintf("第%d幕场景演绎", (idx/2)+1)
-			text = stripWalkActionsBlock(text)
+			text = stripWalkMetaBlocks(text)
 		}
 		fmt.Fprintf(&script, "【%s】\n%s\n\n", roleLabel, text)
 	}
@@ -223,7 +379,10 @@ func (o *Orchestrator) RunWalkComposeStreamWithCallbacks(ctx context.Context, se
 		return model.Chapter{}, err
 	}
 
-	cleanProse := stripWalkActionsBlock(res.Content)
+	cleanProse := stripWalkMetaBlocks(res.Content)
+	if strings.TrimSpace(cleanProse) == "" {
+		return model.Chapter{}, fmt.Errorf("模型未输出有效成片正文，请检查模型可用性或调高 MaxTokens 后重试")
+	}
 	harvestMemo := ""
 	if ws.Harvest != nil {
 		harvestMemo = strings.TrimSpace(ws.Harvest.ChapterMemo)

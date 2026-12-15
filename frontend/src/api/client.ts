@@ -1,9 +1,12 @@
 import type {
   ArchitectDraft,
+  BookDeconstructResult,
   Chapter,
+  ChapterPacingPoint,
   ChapterRevision,
   Character,
   ContextPreview,
+  DraftVariant,
   EntityRelation,
   Item,
   LLMProvider,
@@ -21,7 +24,9 @@ import type {
   TopologyGraph,
   UsageStats,
   Volume,
+  WalkContextSnapshot,
   WalkHarvestResult,
+  WalkRuleMode,
   WalkSession,
   WorldRule,
 } from "./types";
@@ -281,6 +286,19 @@ export const api = {
   createWalk: (pid: string, data: Partial<WalkSession>) =>
     request<WalkSession>(`/api/projects/${pid}/walk`, { method: "POST", body: JSON.stringify(data) }),
   getWalk: (id: string) => request<WalkSession>(`/api/walk/${id}`),
+  getWalkContext: (pid: string, q?: { chapter_id?: string; persona?: string; session_id?: string }) => {
+    const params = new URLSearchParams();
+    if (q?.chapter_id) params.set("chapter_id", q.chapter_id);
+    if (q?.persona) params.set("persona", q.persona);
+    if (q?.session_id) params.set("session_id", q.session_id);
+    const qs = params.toString();
+    return request<WalkContextSnapshot>(`/api/projects/${pid}/walk-context${qs ? `?${qs}` : ""}`);
+  },
+  setWalkRuleMode: (id: string, rule_mode: WalkRuleMode) =>
+    request<WalkSession>(`/api/walk/${id}/mode`, {
+      method: "PUT",
+      body: JSON.stringify({ rule_mode }),
+    }),
   deleteWalk: (id: string) => request<{ deleted: boolean }>(`/api/walk/${id}`, { method: "DELETE" }),
   rewindWalk: (id: string) => request<WalkSession>(`/api/walk/${id}/rewind`, { method: "POST", body: "{}" }),
   harvestWalk: (id: string) => request<WalkSession>(`/api/walk/${id}/harvest`, { method: "POST", body: "{}" }),
@@ -315,12 +333,31 @@ export const api = {
   getUsage: (projectId = "") =>
     request<UsageStats>(`/api/usage${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
 
-  // Productivity & Clone / Import
+  // Productivity & Clone / Import / Variants / Deconstruct / Pacing
   aiStyleClone: (pid: string, samples: string) =>
     request<StyleCloneResult>(`/api/projects/${pid}/ai/style-clone`, {
       method: "POST",
       body: JSON.stringify({ samples }),
     }),
+  aiDraftVariants: (
+    cid: string,
+    payload: { instruction?: string; search_query?: string; count?: number; angles?: string[] },
+  ) =>
+    request<DraftVariant[]>(`/api/chapters/${cid}/ai/variants`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  aiDeconstruct: (pid: string, samples: string, target_chapters = 4) =>
+    request<BookDeconstructResult>(`/api/projects/${pid}/ai/deconstruct`, {
+      method: "POST",
+      body: JSON.stringify({ samples, target_chapters }),
+    }),
+  applyDeconstruct: (pid: string, result: BookDeconstructResult) =>
+    request<{ volume: Volume; chapters: Chapter[] }>(`/api/projects/${pid}/ai/deconstruct/apply`, {
+      method: "POST",
+      body: JSON.stringify(result),
+    }),
+  getProjectPacing: (pid: string) => request<ChapterPacingPoint[]>(`/api/projects/${pid}/pacing`),
   importManuscript: (
     pid: string,
     payload: { text: string; volume_id?: string; mark_committed?: boolean },

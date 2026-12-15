@@ -233,6 +233,8 @@ export interface SearchHit {
   chapter_id: string;
   title: string;
   snippet: string;
+  score?: number;
+  match_mode?: "exact" | "entity_alias" | "hybrid_semantic" | string;
 }
 
 export interface ArchitectDraft {
@@ -357,11 +359,41 @@ export interface TopologyGraph {
 }
 
 export type WalkMode = "roleplay" | "timeline" | "interview";
+export type WalkRuleMode = "strict_ooc" | "free";
 
 export interface WalkMessage {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+}
+
+export interface WalkOOCLogEntry {
+  turn: number;
+  delta: number;
+  reason: string;
+  npc_reaction?: string;
+  created_at?: string;
+}
+
+export interface WalkQuestOverride {
+  title: string;
+  status: "active" | "harder" | "failed" | "completed" | string;
+  note?: string;
+}
+
+export interface WalkNPCAwakening {
+  name: string;
+  status: string;
+  note?: string;
+}
+
+export interface WalkSessionState {
+  ooc_count: number;
+  max_ooc: number;
+  ooc_logs?: WalkOOCLogEntry[];
+  item_deltas?: Record<string, number>;
+  quest_overrides?: Record<string, WalkQuestOverride>;
+  npc_awakenings?: WalkNPCAwakening[];
 }
 
 export interface WalkHarvestResult {
@@ -380,13 +412,61 @@ export interface WalkSession {
   project_id: string;
   chapter_id: string;
   mode: WalkMode;
+  rule_mode: WalkRuleMode;
   persona: string;
   anchor_timeline_id: string;
   title: string;
   messages: WalkMessage[];
+  state?: WalkSessionState;
   harvest: WalkHarvestResult | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface WalkContextItem {
+  id: string;
+  name: string;
+  category: string;
+  grade: string;
+  description: string;
+  durability: "consumable" | "durable";
+  quantity: number;
+  remaining: number;
+  usable: boolean;
+  status_label: string;
+  reason: string;
+}
+
+export interface WalkContextQuest {
+  id: string;
+  title: string;
+  premise: string;
+  planted_chapter: number;
+  expected_payoff_chapter: number;
+  resolved_chapter: number;
+  status: "active" | "overdue" | "harder" | "failed" | "completed" | "locked" | string;
+  status_label: string;
+  note: string;
+}
+
+export interface WalkContextTie {
+  other: string;
+  label: string;
+}
+
+export interface WalkContextSnapshot {
+  chapter_number: number;
+  chapter_title: string;
+  volume_title: string;
+  volume_range: string;
+  mainline_goal: string;
+  chapter_outline: string;
+  persona?: Character;
+  items: WalkContextItem[];
+  skills: Skill[];
+  quests: WalkContextQuest[];
+  ties: WalkContextTie[];
+  ooc_state: WalkSessionState;
 }
 
 export interface StyleMetrics {
@@ -447,5 +527,54 @@ export interface AutopilotDoneEvent {
   paused: boolean;
   paused_chapter_id?: string;
   pause_reason?: string;
+}
+
+export interface DraftVariant {
+  index: number;
+  label: string;
+  angle: string;
+  content: string;
+  word_count: number;
+  dialogue_ratio: number;
+}
+
+export interface DeconstructBlueprint {
+  chapter_offset: number;
+  title: string;
+  outline: string;
+  hook_formula: string;
+  target_tension: number;
+}
+
+export interface DeconstructVolumeTemplate {
+  title: string;
+  summary: string;
+  irreversible_change: string;
+}
+
+export interface BookDeconstructResult {
+  genre_formula: string;
+  golden_three: string[];
+  cliffhanger_patterns: string[];
+  pacing_rhythm: string;
+  character_roles: string[];
+  volume_template: DeconstructVolumeTemplate;
+  chapter_blueprints: DeconstructBlueprint[];
+  metrics: StyleMetrics;
+}
+
+export interface ChapterPacingPoint {
+  chapter_id: string;
+  chapter_number: number;
+  title: string;
+  status: string;
+  word_count: number;
+  dialogue_ratio: number;
+  short_para_ratio: number;
+  tension_score: number;
+  emotion_polarity: number;
+  hook_planted: number;
+  hook_resolved: number;
+  flat_warning: boolean;
 }
 

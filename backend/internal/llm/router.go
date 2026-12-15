@@ -62,10 +62,6 @@ func (r *Router) Resolve(ctx context.Context, role string) (ResolvedRoute, error
 		}
 	}
 	minTokens := 16384
-	switch role {
-	case "writer", "reviser":
-		minTokens = 12288
-	}
 	if route.MaxTokens < minTokens {
 		route.MaxTokens = minTokens
 	}

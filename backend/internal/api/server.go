@@ -110,6 +110,10 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("POST /api/chapters/{id}/commit", s.handleCommitChapter)
 	m.HandleFunc("POST /api/projects/{id}/ai/autopilot", s.handleAIAutopilotSSE)
 	m.HandleFunc("POST /api/projects/{id}/ai/style-clone", s.handleAIStyleClone)
+	m.HandleFunc("POST /api/chapters/{id}/ai/variants", s.handleAIDraftVariants)
+	m.HandleFunc("POST /api/projects/{id}/ai/deconstruct", s.handleAIBookDeconstruct)
+	m.HandleFunc("POST /api/projects/{id}/ai/deconstruct/apply", s.handleAIBookDeconstructApply)
+	m.HandleFunc("GET /api/projects/{id}/pacing", s.handleGetProjectPacing)
 
 	// Manuscript & JSON Backup Import
 	m.HandleFunc("POST /api/projects/{id}/import-manuscript", s.handleImportManuscript)
@@ -132,9 +136,11 @@ func (s *Server) registerRoutes() {
 
 	// Immersive Walk / Interview / Timeline Simulation
 	m.HandleFunc("GET /api/projects/{id}/walk", s.handleListWalks)
+	m.HandleFunc("GET /api/projects/{id}/walk-context", s.handleGetWalkContext)
 	m.HandleFunc("POST /api/projects/{id}/walk", s.handleCreateWalk)
 	m.HandleFunc("GET /api/walk/{id}", s.handleGetWalk)
 	m.HandleFunc("DELETE /api/walk/{id}", s.handleDeleteWalk)
+	m.HandleFunc("PUT /api/walk/{id}/mode", s.handleSetWalkRuleMode)
 	m.HandleFunc("POST /api/walk/{id}/turn", s.handleWalkTurnSSE)
 	m.HandleFunc("POST /api/walk/{id}/rewind", s.handleWalkRewind)
 	m.HandleFunc("POST /api/walk/{id}/compose", s.handleWalkComposeSSE)

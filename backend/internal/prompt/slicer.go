@@ -353,10 +353,10 @@ func BuildChapterContextForRole(ctx context.Context, s *store.Store, chapterID, 
 		}
 	}
 
-	// 9. Optional FTS5 historical snippets
+	// 9. Optional Hybrid (FTS5 + Entity-Alias + CJK TF-IDF) historical snippets
 	q := strings.TrimSpace(searchQuery)
 	if q != "" {
-		hits, err := s.SearchChapters(ctx, proj.ID, q, 3)
+		hits, err := s.SearchChaptersHybrid(ctx, proj.ID, q, 3)
 		if err == nil && len(hits) > 0 {
 			var filtered []model.SearchHit
 			for _, hit := range hits {

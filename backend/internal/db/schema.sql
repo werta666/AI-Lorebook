@@ -229,11 +229,13 @@ CREATE TABLE IF NOT EXISTS walk_sessions (
     project_id         TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     chapter_id         TEXT NOT NULL DEFAULT '',
     mode               TEXT NOT NULL DEFAULT 'roleplay',
+    rule_mode          TEXT NOT NULL DEFAULT 'strict_ooc',
     persona            TEXT NOT NULL DEFAULT '',
     anchor_timeline_id TEXT NOT NULL DEFAULT '',
     title              TEXT NOT NULL DEFAULT '',
     messages_json      TEXT NOT NULL DEFAULT '[]',
     harvest_json       TEXT NOT NULL DEFAULT '',
+    state_json         TEXT NOT NULL DEFAULT '',
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL
 );

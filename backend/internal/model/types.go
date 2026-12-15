@@ -158,9 +158,11 @@ type StateSnapshot struct {
 }
 
 type SearchHit struct {
-	ChapterID string `json:"chapter_id"`
-	Title     string `json:"title"`
-	Snippet   string `json:"snippet"`
+	ChapterID string  `json:"chapter_id"`
+	Title     string  `json:"title"`
+	Snippet   string  `json:"snippet"`
+	Score     float64 `json:"score,omitempty"`
+	MatchMode string  `json:"match_mode,omitempty"` // exact, entity_alias, hybrid_semantic
 }
 
 // --- Audit & Settler structured outputs ---
@@ -393,18 +395,95 @@ type WalkHarvestResult struct {
 	Relations      []EntityRelation `json:"relations"`
 }
 
+type WalkOOCLogEntry struct {
+	Turn        int    `json:"turn"`
+	Delta       int    `json:"delta"`
+	Reason      string `json:"reason"`
+	NPCReaction string `json:"npc_reaction"`
+	CreatedAt   string `json:"created_at"`
+}
+
+type WalkQuestOverride struct {
+	Title  string `json:"title"`
+	Status string `json:"status"` // active, harder, failed, completed
+	Note   string `json:"note"`
+}
+
+type WalkNPCAwakening struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // suspicious, hostile, defiant, shifted
+	Note   string `json:"note"`
+}
+
+type WalkSessionState struct {
+	OOCCount       int                          `json:"ooc_count"`
+	MaxOOC         int                          `json:"max_ooc"`
+	OOCLogs        []WalkOOCLogEntry            `json:"ooc_logs"`
+	ItemDeltas     map[string]int               `json:"item_deltas"`
+	QuestOverrides map[string]WalkQuestOverride `json:"quest_overrides"`
+	NPCAwakenings  []WalkNPCAwakening           `json:"npc_awakenings"`
+}
+
 type WalkSession struct {
 	ID               string             `json:"id"`
 	ProjectID        string             `json:"project_id"`
 	ChapterID        string             `json:"chapter_id"`
-	Mode             string             `json:"mode"` // roleplay, timeline, interview
+	Mode             string             `json:"mode"`      // roleplay, timeline, interview
+	RuleMode         string             `json:"rule_mode"` // strict_ooc, free
 	Persona          string             `json:"persona"`
 	AnchorTimelineID string             `json:"anchor_timeline_id"`
 	Title            string             `json:"title"`
 	Messages         []WalkMessage      `json:"messages"`
 	Harvest          *WalkHarvestResult `json:"harvest"`
+	State            WalkSessionState   `json:"state"`
 	CreatedAt        string             `json:"created_at"`
 	UpdatedAt        string             `json:"updated_at"`
+}
+
+type WalkContextItem struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	Grade       string `json:"grade"`
+	Description string `json:"description"`
+	Durability  string `json:"durability"` // consumable, durable
+	Quantity    int    `json:"quantity"`
+	Remaining   int    `json:"remaining"`
+	Usable      bool   `json:"usable"`
+	StatusLabel string `json:"status_label"`
+	Reason      string `json:"reason"`
+}
+
+type WalkContextQuest struct {
+	ID                    string `json:"id"`
+	Title                 string `json:"title"`
+	Premise               string `json:"premise"`
+	PlantedChapter        int    `json:"planted_chapter"`
+	ExpectedPayoffChapter int    `json:"expected_payoff_chapter"`
+	ResolvedChapter       int    `json:"resolved_chapter"`
+	Status                string `json:"status"` // active, overdue, harder, failed, completed, locked
+	StatusLabel           string `json:"status_label"`
+	Note                  string `json:"note"`
+}
+
+type WalkContextTie struct {
+	Other string `json:"other"`
+	Label string `json:"label"`
+}
+
+type WalkContextSnapshot struct {
+	ChapterNumber  int                `json:"chapter_number"`
+	ChapterTitle   string             `json:"chapter_title"`
+	VolumeTitle    string             `json:"volume_title"`
+	VolumeRange    string             `json:"volume_range"`
+	MainlineGoal   string             `json:"mainline_goal"`
+	ChapterOutline string             `json:"chapter_outline"`
+	Persona        *Character         `json:"persona"`
+	Items          []WalkContextItem  `json:"items"`
+	Skills         []Skill            `json:"skills"`
+	Quests         []WalkContextQuest `json:"quests"`
+	Ties           []WalkContextTie   `json:"ties"`
+	OOCState       WalkSessionState   `json:"ooc_state"`
 }
 
 // --- Style Cloner & Project Backup ---
@@ -436,5 +515,56 @@ type ProjectBackup struct {
 	PlotHooks      []PlotHook      `json:"plot_hooks"`
 	Volumes        []Volume        `json:"volumes"`
 	Chapters       []Chapter       `json:"chapters"`
+}
+
+// --- Multi-Variant Drafting, Book Deconstructor & Pacing Curve ---
+
+type DraftVariant struct {
+	Index         int     `json:"index"`
+	Label         string  `json:"label"`
+	Angle         string  `json:"angle"`
+	Content       string  `json:"content"`
+	WordCount     int     `json:"word_count"`
+	DialogueRatio float64 `json:"dialogue_ratio"`
+}
+
+type DeconstructBlueprint struct {
+	ChapterOffset int    `json:"chapter_offset"`
+	Title         string `json:"title"`
+	Outline       string `json:"outline"`
+	HookFormula   string `json:"hook_formula"`
+	TargetTension int    `json:"target_tension"`
+}
+
+type DeconstructVolumeTemplate struct {
+	Title              string `json:"title"`
+	Summary            string `json:"summary"`
+	IrreversibleChange string `json:"irreversible_change"`
+}
+
+type BookDeconstructResult struct {
+	GenreFormula        string                    `json:"genre_formula"`
+	GoldenThree         []string                  `json:"golden_three"`
+	CliffhangerPatterns []string                  `json:"cliffhanger_patterns"`
+	PacingRhythm        string                    `json:"pacing_rhythm"`
+	CharacterRoles      []string                  `json:"character_roles"`
+	VolumeTemplate      DeconstructVolumeTemplate `json:"volume_template"`
+	ChapterBlueprints   []DeconstructBlueprint    `json:"chapter_blueprints"`
+	Metrics             StyleMetrics              `json:"metrics"`
+}
+
+type ChapterPacingPoint struct {
+	ChapterID       string  `json:"chapter_id"`
+	ChapterNumber   int     `json:"chapter_number"`
+	Title           string  `json:"title"`
+	Status          string  `json:"status"`
+	WordCount       int     `json:"word_count"`
+	DialogueRatio   float64 `json:"dialogue_ratio"`
+	ShortParaRatio  float64 `json:"short_para_ratio"`
+	TensionScore    int     `json:"tension_score"`    // 0..100
+	EmotionPolarity int     `json:"emotion_polarity"` // -100..+100
+	HookPlanted     int     `json:"hook_planted"`
+	HookResolved    int     `json:"hook_resolved"`
+	FlatWarning     bool    `json:"flat_warning"`
 }
 

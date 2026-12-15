@@ -241,3 +241,65 @@ func (s *Server) handleAIStyleClone(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+func (s *Server) handleAIDraftVariants(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Instruction string   `json:"instruction"`
+		SearchQuery string   `json:"search_query"`
+		Count       int      `json:"count"`
+		Angles      []string `json:"angles"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	variants, err := s.orch.RunDraftVariants(r.Context(), r.PathValue("id"), req.Instruction, req.SearchQuery, req.Count, req.Angles)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, variants)
+}
+
+func (s *Server) handleAIBookDeconstruct(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Samples        string `json:"samples"`
+		TargetChapters int    `json:"target_chapters"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := s.orch.RunBookDeconstruct(r.Context(), r.PathValue("id"), req.Samples, req.TargetChapters)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleAIBookDeconstructApply(w http.ResponseWriter, r *http.Request) {
+	var req model.BookDeconstructResult
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	vol, chaps, err := s.orch.ApplyDeconstructToProject(r.Context(), r.PathValue("id"), req)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"volume":   vol,
+		"chapters": chaps,
+	})
+}
+
+func (s *Server) handleGetProjectPacing(w http.ResponseWriter, r *http.Request) {
+	points, err := s.store.ComputeProjectPacing(r.Context(), r.PathValue("id"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, points)
+}

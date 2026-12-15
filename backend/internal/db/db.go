@@ -45,6 +45,40 @@ func Open(path string) (*sql.DB, error) {
 		_ = conn.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := ensureWalkSessionColumns(conn); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("migrate walk_sessions: %w", err)
+	}
 
 	return conn, nil
+}
+
+func ensureWalkSessionColumns(conn *sql.DB) error {
+	rows, err := conn.Query(`PRAGMA table_info(walk_sessions)`)
+	if err != nil {
+		return err
+	}
+	cols := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err == nil {
+			cols[name] = true
+		}
+	}
+	_ = rows.Close()
+
+	if !cols["rule_mode"] {
+		if _, err := conn.Exec(`ALTER TABLE walk_sessions ADD COLUMN rule_mode TEXT NOT NULL DEFAULT 'strict_ooc'`); err != nil {
+			return err
+		}
+	}
+	if !cols["state_json"] {
+		if _, err := conn.Exec(`ALTER TABLE walk_sessions ADD COLUMN state_json TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return nil
 }

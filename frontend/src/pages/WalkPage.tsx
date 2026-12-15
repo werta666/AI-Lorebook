@@ -1,18 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   Brain,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clapperboard,
   Compass,
   Feather,
   Flame,
   GitBranch,
+  Lock,
+  Maximize2,
   MessageSquareText,
+  Minimize2,
+  Network,
+  Package,
   PackageCheck,
+  PanelLeft,
+  PanelRight,
   Plus,
   RotateCcw,
   Send,
+  ShieldAlert,
   Sparkles,
   Square,
   Trash2,
@@ -22,9 +34,14 @@ import { api, postSSE } from "../api/client";
 import type {
   Chapter,
   Character,
+  Item,
   Project,
+  Skill,
   TimelineEvent,
+  TopologyGraph,
+  WalkContextSnapshot,
   WalkMode,
+  WalkRuleMode,
   WalkSession,
 } from "../api/types";
 import { useAppStore } from "../store/useAppStore";
@@ -65,12 +82,25 @@ const INTENSITY_OPTIONS: { key: IntensityKey; label: string; hint: string }[] = 
 ];
 
 function parseWalkActions(raw: string): { body: string; actions: string[] } {
-  const m = raw.match(/---\s*ACTIONS\s*---/i);
-  if (!m || m.index === undefined) {
-    return { body: raw.trim(), actions: [] };
+  const stateMatch = raw.match(/---\s*STATE\s*---/i);
+  const actMatch = raw.match(/---\s*ACTIONS\s*---/i);
+
+  let bodyEnd = raw.length;
+  if (stateMatch?.index !== undefined && stateMatch.index < bodyEnd) {
+    bodyEnd = stateMatch.index;
   }
-  const body = raw.slice(0, m.index).trim();
-  const tail = raw.slice(m.index + m[0].length);
+  if (actMatch?.index !== undefined && actMatch.index < bodyEnd) {
+    bodyEnd = actMatch.index;
+  }
+  const body = raw.slice(0, bodyEnd).trim();
+  if (!actMatch || actMatch.index === undefined) {
+    return { body, actions: [] };
+  }
+  let tail = raw.slice(actMatch.index + actMatch[0].length);
+  const tailStateMatch = tail.match(/---\s*STATE\s*---/i);
+  if (tailStateMatch?.index !== undefined) {
+    tail = tail.slice(0, tailStateMatch.index);
+  }
   const actions = tail
     .split("\n")
     .map((line) => line.trim().replace(/^\d+[.)、]\s*/, ""))
@@ -79,15 +109,43 @@ function parseWalkActions(raw: string): { body: string; actions: string[] } {
   return { body, actions };
 }
 
+function questStatusMeta(status: string, resolvedCh: number): { label: string; chip: string; muted?: boolean } {
+  switch (status) {
+    case "completed":
+      return {
+        label: resolvedCh > 0 ? `Ch.${resolvedCh} 已完成` : "已完成",
+        chip: "lb-chip-green",
+        muted: true,
+      };
+    case "harder":
+      return { label: "OOC 导致变困难", chip: "lb-chip-amber" };
+    case "failed":
+      return { label: "支线已失败", chip: "lb-chip-rose", muted: true };
+    case "overdue":
+      return { label: "已逾期危急", chip: "lb-chip-amber" };
+    default:
+      return { label: "进行中", chip: "lb-chip-blue" };
+  }
+}
+
 export function WalkPage({ project }: { project: Project | null }) {
   const { currentChapterId, setChapterId, setTab, notify } = useAppStore();
   const [sessions, setSessions] = useState<WalkSession[]>([]);
   const [active, setActive] = useState<WalkSession | null>(null);
   const [chars, setChars] = useState<Character[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const [topology, setTopology] = useState<TopologyGraph>({ nodes: [], edges: [] });
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [dossierOpen, setDossierOpen] = useState(true);
+  const [showLeft, setShowLeft] = useState(true);
+  const [showRight, setShowRight] = useState(true);
+  const isFocusMode = !showLeft && !showRight;
+  const [walkContext, setWalkContext] = useState<WalkContextSnapshot | null>(null);
 
   const [newMode, setNewMode] = useState<WalkMode>("roleplay");
+  const [newRuleMode, setNewRuleMode] = useState<WalkRuleMode>("strict_ooc");
   const [newPersona, setNewPersona] = useState("");
   const [newAnchor, setNewAnchor] = useState("");
   const [newChapterId, setNewChapterId] = useState(currentChapterId);
@@ -113,6 +171,7 @@ export function WalkPage({ project }: { project: Project | null }) {
   const [composeThinking, setComposeThinking] = useState("");
   const [composing, setComposing] = useState(false);
   const [composedChapter, setComposedChapter] = useState<Chapter | null>(null);
+  const [composeError, setComposeError] = useState("");
 
   const [applyBible, setApplyBible] = useState(true);
   const [applyMemo, setApplyMemo] = useState(true);
@@ -121,14 +180,20 @@ export function WalkPage({ project }: { project: Project | null }) {
   const loadAll = async () => {
     if (!project) return;
     try {
-      const [ws, cs, evs, chs] = await Promise.all([
+      const [ws, cs, its, sks, topo, evs, chs] = await Promise.all([
         api.listWalks(project.id),
         api.listCharacters(project.id),
+        api.listItems(project.id),
+        api.listSkills(project.id),
+        api.getTopology(project.id),
         api.listTimeline(project.id),
         api.listChapters(project.id),
       ]);
       setSessions(ws);
       setChars(cs);
+      setItems(its);
+      setSkills(sks);
+      setTopology(topo);
       setEvents(evs);
       setChapters(chs);
       if (!newPersona && cs.length > 0) setNewPersona(cs[0].name);
@@ -146,13 +211,55 @@ export function WalkPage({ project }: { project: Project | null }) {
     setActive(null);
     setComposedChapter(null);
     setComposeStream("");
-    setComposeWords(project?.target_words || 2500);
+    setComposeError("");
+    setComposeWords(Math.min(2500, project?.target_words || 2500));
     void loadAll();
   }, [project?.id]);
 
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [active?.messages.length, streamingText]);
+
+  const refreshContext = async (
+    projId: string,
+    opts?: { chapterId?: string; persona?: string; sessionId?: string },
+  ) => {
+    try {
+      const snap = await api.getWalkContext(projId, {
+        chapter_id: opts?.chapterId,
+        persona: opts?.persona,
+        session_id: opts?.sessionId,
+      });
+      setWalkContext(snap);
+    } catch {
+      // non-fatal; dossier fallback remains visible
+    }
+  };
+
+  useEffect(() => {
+    if (!project) {
+      setWalkContext(null);
+      return;
+    }
+    const chId = active?.chapter_id || newChapterId || currentChapterId || chapters[0]?.id || "";
+    const pers = active?.persona || newPersona || chars[0]?.name || "";
+    void refreshContext(project.id, {
+      chapterId: chId,
+      persona: pers,
+      sessionId: active?.id,
+    });
+  }, [
+    project?.id,
+    active?.id,
+    active?.chapter_id,
+    active?.persona,
+    active?.messages.length,
+    active?.rule_mode,
+    newChapterId,
+    newPersona,
+    chapters.length,
+    chars.length,
+  ]);
 
   const parsedMessages = useMemo(() => {
     if (!active) return [];
@@ -178,6 +285,39 @@ export function WalkPage({ project }: { project: Project | null }) {
     return ["我观察四周动静，先不急着开口", "亮出底牌试探对方的真实态度", "转身离开，看看谁会追上来"];
   }, [parsedMessages, active?.mode]);
 
+  const personaDossier = useMemo(() => {
+    const targetName = (active?.persona || newPersona || "").trim();
+    if (!targetName) return null;
+    const c =
+      chars.find((x) => x.name === targetName) ||
+      chars.find((x) => x.name.includes(targetName) || x.aliases?.includes(targetName));
+    if (!c) return null;
+
+    const ownedItems = items.filter(
+      (it) => it.owner_character_id === c.id || it.owner_character_id === c.name,
+    );
+    const ownedSkills = skills.filter(
+      (sk) => sk.owner_character_id === c.id || sk.owner_character_id === c.name,
+    );
+    const labelMap = new Map(topology.nodes.map((n) => [n.id, n.label]));
+    const ties = topology.edges
+      .filter((e) => !e.inferred && (e.source_id === c.id || e.target_id === c.id))
+      .map((e) => ({
+        id: e.id,
+        other: labelMap.get(e.source_id === c.id ? e.target_id : e.source_id) || "未知",
+        label: e.label,
+      }));
+    const roleLabel =
+      c.role === "protagonist"
+        ? "主角"
+        : c.role === "antagonist"
+          ? "反派"
+          : c.role === "supporting"
+            ? "重要配角"
+            : "次要角色";
+    return { char: c, roleLabel, ownedItems, ownedSkills, ties };
+  }, [active?.persona, newPersona, chars, items, skills, topology]);
+
   if (!project) {
     return (
       <div className="p-6">
@@ -198,6 +338,7 @@ export function WalkPage({ project }: { project: Project | null }) {
     try {
       const created = await api.createWalk(project.id, {
         mode: newMode,
+        rule_mode: newRuleMode,
         persona: newPersona || "主角",
         anchor_timeline_id: newAnchor,
         chapter_id: newChapterId,
@@ -253,6 +394,13 @@ export function WalkPage({ project }: { project: Project | null }) {
           setBusy(false);
           abortRef.current = null;
           setSessions((prev) => prev.map((x) => (x.id === ws.id ? ws : x)));
+          if (project) {
+            void refreshContext(project.id, {
+              chapterId: ws.chapter_id || newChapterId || chapters[0]?.id || "",
+              persona: ws.persona,
+              sessionId: ws.id,
+            });
+          }
         },
         onError: (err) => {
           setBusy(false);
@@ -273,6 +421,13 @@ export function WalkPage({ project }: { project: Project | null }) {
       const updated = await api.rewindWalk(active.id);
       setActive(updated);
       setSessions((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      if (project) {
+        void refreshContext(project.id, {
+          chapterId: updated.chapter_id || newChapterId || chapters[0]?.id || "",
+          persona: updated.persona,
+          sessionId: updated.id,
+        });
+      }
       notify("已回退上一轮推演，可重选动作分支", "info");
     } catch (e) {
       notify((e as Error).message, "error");
@@ -292,6 +447,7 @@ export function WalkPage({ project }: { project: Project | null }) {
     setComposing(true);
     setComposeStream("");
     setComposeThinking("");
+    setComposeError("");
     setComposedChapter(null);
 
     let acc = "";
@@ -299,6 +455,7 @@ export function WalkPage({ project }: { project: Project | null }) {
       `/api/walk/${active.id}/compose`,
       {
         chapter_id: composeTargetId,
+        create_new: composeTargetId === "",
         chapter_title: composeTitle.trim() || active.title,
         target_words: composeWords,
         pov: composePOV,
@@ -313,6 +470,7 @@ export function WalkPage({ project }: { project: Project | null }) {
         onDone: async (ch) => {
           setComposing(false);
           abortRef.current = null;
+          setComposeError("");
           setComposedChapter(ch);
           setComposeStream(ch.draft_content || acc);
           setChapterId(ch.id);
@@ -322,6 +480,9 @@ export function WalkPage({ project }: { project: Project | null }) {
         onError: (err) => {
           setComposing(false);
           abortRef.current = null;
+          if (err !== "已停止生成") {
+            setComposeError(err || "成片生成失败，请检查模型设置后重试");
+          }
           notify(err, err === "已停止生成" ? "info" : "error");
         },
       },
@@ -364,9 +525,27 @@ export function WalkPage({ project }: { project: Project | null }) {
     }
   };
 
+  const switchRuleMode = async (nextMode: WalkRuleMode) => {
+    if (!active || busy || composing || active.rule_mode === nextMode) return;
+    try {
+      const updated = await api.setWalkRuleMode(active.id, nextMode);
+      setActive(updated);
+      setSessions((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      notify(
+        nextMode === "strict_ooc"
+          ? "已切换为《穿书自救》严格人设模式（OOC 限 5 次）"
+          : "已切换为「自由强执推演」模式",
+        "info",
+      );
+    } catch (e) {
+      notify((e as Error).message, "error");
+    }
+  };
+
   return (
     <div className="flex h-[calc(100vh-3rem)] overflow-hidden bg-[var(--lb-bg)]">
       {/* Left Session Sidebar */}
+      {showLeft && (
       <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-r border-[var(--lb-border)] bg-[var(--lb-surface)] p-4 xl:w-80">
         <div>
           <h2 className="text-sm font-bold text-[var(--lb-ink)]">沉浸式入戏推演</h2>
@@ -374,6 +553,283 @@ export function WalkPage({ project }: { project: Project | null }) {
             先代入世界试演对戏与改写因果，再一键直出正史成片。
           </p>
         </div>
+
+        {/* Persona Character Dossier + Chapter Reality + OOC HUD */}
+        {(personaDossier || walkContext) && (
+          <div className="rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3 text-xs space-y-2.5">
+            {personaDossier && (
+              <button
+                type="button"
+                onClick={() => setDossierOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[var(--lb-ai)] text-xs font-bold text-white">
+                    {personaDossier.char.name.slice(0, 1)}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-bold text-[var(--lb-ink)]">{personaDossier.char.name}</span>
+                      <span className="lb-chip-blue rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                        {personaDossier.roleLabel}
+                      </span>
+                    </div>
+                    <p className="truncate text-[10px] text-[var(--lb-ink-muted)]">
+                      {personaDossier.char.power_level || "未知境界"} · {personaDossier.char.faction || "散修"}
+                    </p>
+                  </div>
+                </div>
+                {dossierOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[var(--lb-ink-soft)]" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--lb-ink-soft)]" />
+                )}
+              </button>
+            )}
+
+            {/* 5-Strike OOC Meter when active session in strict_ooc or OOC > 0 */}
+            {active && (active.rule_mode !== "free" || (active.state?.ooc_count ?? 0) > 0) && (
+              <div className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
+                    <ShieldAlert className="h-3 w-3 text-rose-500" />
+                    穿书人设 · OOC 警戒
+                  </span>
+                  <span
+                    className={`sf-tabular rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      (active.state?.ooc_count ?? 0) >= (active.state?.max_ooc || 5)
+                        ? "lb-chip-rose"
+                        : (active.state?.ooc_count ?? 0) >= 3
+                          ? "lb-chip-amber"
+                          : (active.state?.ooc_count ?? 0) > 0
+                            ? "lb-chip-amber"
+                            : "lb-chip-green"
+                    }`}
+                  >
+                    {active.state?.ooc_count ?? 0}/{active.state?.max_ooc || 5} 次
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {Array.from({ length: active.state?.max_ooc || 5 }).map((_, idx) => {
+                    const hits = active.state?.ooc_count ?? 0;
+                    const lit = idx < hits;
+                    return (
+                      <div
+                        key={idx}
+                        className={`h-1.5 rounded-full transition ${
+                          lit
+                            ? hits >= 4
+                              ? "bg-rose-500"
+                              : "bg-amber-500"
+                            : "bg-[var(--lb-elevated)] border border-[var(--lb-border)]"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+                {active.state?.npc_awakenings && active.state.npc_awakenings.length > 0 && (
+                  <div className="space-y-1 pt-0.5">
+                    {active.state.npc_awakenings.map((aw) => (
+                      <div key={aw.name} className="lb-chip-rose rounded-lg px-2 py-1 text-[10px] leading-snug">
+                        <span className="font-bold">
+                          {aw.name}（{aw.status}）：
+                        </span>
+                        {aw.note || "已脱离原定剧本自主应对"}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Chapter & Main/Side Quest Reality Tracker */}
+            {dossierOpen && walkContext && (
+              <div className="space-y-2 border-t border-[var(--lb-border)] pt-2 text-[11px]">
+                <div className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-2.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="lb-chip-blue rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                      {walkContext.chapter_number > 0
+                        ? `第 ${walkContext.chapter_number} 章《${walkContext.chapter_title}》`
+                        : "卷内推演锚点"}
+                    </span>
+                    {walkContext.volume_range && (
+                      <span className="text-[10px] text-[var(--lb-ink-soft)]">
+                        {walkContext.volume_title} · {walkContext.volume_range}
+                      </span>
+                    )}
+                  </div>
+                  {walkContext.mainline_goal && (
+                    <p className="text-[10px] leading-relaxed text-[var(--lb-ink-muted)]">
+                      <span className="font-semibold text-[var(--lb-ink)]">主线：</span>
+                      {walkContext.mainline_goal}
+                    </p>
+                  )}
+                  {walkContext.quests.length > 0 && (
+                    <div className="space-y-1 pt-1">
+                      <p className="text-[10px] font-semibold text-[var(--lb-ink-soft)]">
+                        本阶段支线与伏笔真值（防止过期误导）：
+                      </p>
+                      {walkContext.quests.map((q) => {
+                        const st = questStatusMeta(q.status, q.resolved_chapter);
+                        return (
+                          <div
+                            key={q.id || q.title}
+                            className={`rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2 py-1.5 ${
+                              st.muted ? "opacity-65" : ""
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <span
+                                className={`font-semibold text-[var(--lb-ink)] ${
+                                  st.muted ? "line-through" : ""
+                                }`}
+                              >
+                                {q.title}
+                              </span>
+                              <span className={`${st.chip} rounded-full px-1.5 py-0.5 text-[9px] font-semibold`}>
+                                {q.status_label || st.label}
+                              </span>
+                            </div>
+                            {(q.note || q.premise) && (
+                              <p className="mt-0.5 line-clamp-2 text-[10px] text-[var(--lb-ink-muted)]">
+                                {q.note || q.premise}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {dossierOpen && personaDossier && (
+              <div className="space-y-2.5 border-t border-[var(--lb-border)] pt-2.5 text-[11px]">
+                {personaDossier.char.personality && (
+                  <p className="leading-relaxed text-[var(--lb-ink-muted)]">
+                    <span className="font-semibold text-[var(--lb-ink)]">性格：</span>
+                    {personaDossier.char.personality}
+                  </p>
+                )}
+                {personaDossier.char.motivation && (
+                  <p className="leading-relaxed text-[var(--lb-ink-muted)]">
+                    <span className="font-semibold text-[var(--lb-ink)]">执念：</span>
+                    {personaDossier.char.motivation}
+                  </p>
+                )}
+
+                <div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
+                    <Package className="h-3 w-3 text-amber-500" /> 随身物品（区分一次性/持久 · 点击调用）
+                  </span>
+                  {(walkContext?.items ?? []).length === 0 && personaDossier.ownedItems.length === 0 ? (
+                    <p className="mt-0.5 text-[10px] text-[var(--lb-ink-soft)]">暂无登记随身器物</p>
+                  ) : walkContext ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {walkContext.items.map((it) => {
+                        const usable = it.usable && it.remaining > 0;
+                        const durTag = it.durability === "consumable" ? "一次性" : "持久";
+                        return (
+                          <button
+                            key={it.id}
+                            type="button"
+                            disabled={!active || !usable}
+                            title={`${it.status_label} · ${it.reason || it.description}`}
+                            onClick={() =>
+                              setInput((prev) => `${prev ? `${prev} ` : ""}我取出「${it.name}」，`)
+                            }
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                              usable
+                                ? "lb-chip-amber hover:opacity-90 disabled:opacity-50"
+                                : "lb-chip-neutral opacity-60 line-through cursor-not-allowed"
+                            }`}
+                          >
+                            {!usable && <Lock className="h-2.5 w-2.5" />}
+                            <span>{it.name}</span>
+                            <span className="opacity-85">
+                              {usable
+                                ? `(${durTag}${it.remaining > 1 ? `×${it.remaining}` : ""})`
+                                : "(已耗尽)"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {personaDossier.ownedItems.map((it) => (
+                        <button
+                          key={it.id}
+                          type="button"
+                          disabled={!active}
+                          title={`${it.grade || it.category} · ${it.description}`}
+                          onClick={() =>
+                            setInput((prev) => `${prev ? `${prev} ` : ""}我取出「${it.name}」，`)
+                          }
+                          className="lb-chip-amber rounded-full px-2.5 py-1 text-[10px] font-semibold transition hover:opacity-90 disabled:opacity-50"
+                        >
+                          {it.name}
+                          {it.quantity > 1 ? ` ×${it.quantity}` : ""}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
+                    <Sparkles className="h-3 w-3 text-[#0a59f7]" /> 掌握功法（点击施展）
+                  </span>
+                  {personaDossier.ownedSkills.length === 0 ? (
+                    <p className="mt-0.5 text-[10px] text-[var(--lb-ink-soft)]">暂无登记专属功法</p>
+                  ) : (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {personaDossier.ownedSkills.map((sk) => (
+                        <button
+                          key={sk.id}
+                          type="button"
+                          disabled={!active}
+                          title={`熟练度:${sk.proficiency || "未知"} | 代价:${sk.cost_cooldown || "无"}`}
+                          onClick={() =>
+                            setInput((prev) => `${prev ? `${prev} ` : ""}我运转「${sk.name}」，`)
+                          }
+                          className="lb-chip-blue rounded-full px-2.5 py-1 text-[10px] font-semibold transition hover:opacity-90 disabled:opacity-50"
+                        >
+                          {sk.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {personaDossier.ties.length > 0 && (
+                  <div>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
+                      <Network className="h-3 w-3 text-[var(--lb-ai)]" /> 核心人脉与敌我
+                    </span>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {(walkContext?.ties.length ? walkContext.ties : personaDossier.ties).map((t) => {
+                        const aw = active?.state?.npc_awakenings?.find((a) => a.name === t.other);
+                        return (
+                          <span
+                            key={`${t.other}-${t.label}`}
+                            title={aw ? `觉醒态度：${aw.status} ${aw.note || ""}` : undefined}
+                            className={`${
+                              aw ? "lb-chip-rose" : "lb-chip-neutral"
+                            } rounded-full px-2 py-0.5 text-[10px] font-medium`}
+                          >
+                            {t.other}·{t.label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2.5 rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3 text-xs">
           <p className="font-semibold text-[var(--lb-ink)]">新建推演剧场</p>
@@ -396,6 +852,34 @@ export function WalkPage({ project }: { project: Project | null }) {
           <p className="text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
             {MODE_OPTIONS.find((m) => m.key === newMode)?.desc}
           </p>
+
+          <div>
+            <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">执行规则（可随时切换）</label>
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => setNewRuleMode("strict_ooc")}
+                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                  newRuleMode === "strict_ooc"
+                    ? "bg-[var(--lb-ai)] text-white"
+                    : "bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] border border-[var(--lb-border)]"
+                }`}
+              >
+                穿书人设 (5次OOC)
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewRuleMode("free")}
+                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
+                  newRuleMode === "free"
+                    ? "bg-[var(--lb-ai)] text-white"
+                    : "bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] border border-[var(--lb-border)]"
+                }`}
+              >
+                自由强执推演
+              </button>
+            </div>
+          </div>
 
           {newMode === "roleplay" && (
             <div>
@@ -485,7 +969,11 @@ export function WalkPage({ project }: { project: Project | null }) {
               <div className="min-w-0">
                 <p className="truncate font-semibold">{s.title}</p>
                 <p className="text-[11px] text-[var(--lb-ink-muted)]">
-                  {MODE_OPTIONS.find((m) => m.key === s.mode)?.shortLabel} · {Math.ceil(s.messages.length / 2)} 幕
+                  {MODE_OPTIONS.find((m) => m.key === s.mode)?.shortLabel} ·{" "}
+                  {s.rule_mode === "free"
+                    ? "自由强执"
+                    : `穿书OOC ${s.state?.ooc_count ?? 0}/${s.state?.max_ooc || 5}`}{" "}
+                  · {Math.ceil(s.messages.length / 2)} 幕
                 </p>
               </div>
               <button
@@ -504,11 +992,62 @@ export function WalkPage({ project }: { project: Project | null }) {
           ))}
         </div>
       </aside>
+      )}
 
       {/* Center Cinema Theater */}
       <section className="lb-dot-canvas flex min-w-0 flex-1 flex-col">
         {!active ? (
-          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+          <>
+            <div className="flex items-center justify-between border-b border-[var(--lb-border)] bg-[var(--lb-surface)] px-5 py-2.5">
+              <span className="text-xs font-semibold text-[var(--lb-ink-muted)]">入戏剧场</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowLeft((v) => !v)}
+                  title={showLeft ? "收起左侧场次与档案" : "展开左侧场次与档案"}
+                  className={`rounded-lg border p-1.5 transition ${
+                    showLeft
+                      ? "lb-chip-blue"
+                      : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                  }`}
+                >
+                  <PanelLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRight((v) => !v)}
+                  title={showRight ? "收起右侧成片与提炼" : "展开右侧成片与提炼"}
+                  className={`rounded-lg border p-1.5 transition ${
+                    showRight
+                      ? "lb-chip-blue"
+                      : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                  }`}
+                >
+                  <PanelRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isFocusMode) {
+                      setShowLeft(true);
+                      setShowRight(true);
+                    } else {
+                      setShowLeft(false);
+                      setShowRight(false);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    isFocusMode
+                      ? "bg-[var(--lb-ai)] text-white"
+                      : "border border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                  }`}
+                >
+                  {isFocusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                  <span>{isFocusMode ? "退出专注" : "专注对戏"}</span>
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] text-[var(--lb-ai)]">
               <Compass className="h-7 w-7" />
             </div>
@@ -517,12 +1056,13 @@ export function WalkPage({ project }: { project: Project | null }) {
               选择角色身份或时间线锚点开启对戏，随时下达「幕后导演指令」控场或回退重选；聊透之后在右侧点击「一键成片」，直接升华为完整正史章节。
             </p>
           </div>
+          </>
         ) : (
           <>
             {/* Cinema Stage Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--lb-border)] bg-[var(--lb-surface)] px-5 py-2.5">
               <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] text-xs font-bold text-[var(--lb-ai-ink)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--lb-ai)] text-xs font-bold text-white">
                   {(active.persona || "演").slice(0, 1)}
                 </div>
                 <div>
@@ -536,6 +1076,80 @@ export function WalkPage({ project }: { project: Project | null }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {/* Sidebar Collapse & Focus Mode Controls */}
+                <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowLeft((v) => !v)}
+                    title={showLeft ? "收起左侧场次与档案" : "展开左侧场次与档案"}
+                    className={`rounded-lg p-1.5 transition ${
+                      showLeft
+                        ? "bg-[var(--lb-ai)] text-white"
+                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                    }`}
+                  >
+                    <PanelLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRight((v) => !v)}
+                    title={showRight ? "收起右侧成片与提炼" : "展开右侧成片与提炼"}
+                    className={`rounded-lg p-1.5 transition ${
+                      showRight
+                        ? "bg-[var(--lb-ai)] text-white"
+                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                    }`}
+                  >
+                    <PanelRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isFocusMode) {
+                        setShowLeft(true);
+                        setShowRight(true);
+                      } else {
+                        setShowLeft(false);
+                        setShowRight(false);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                      isFocusMode
+                        ? "bg-[var(--lb-ai)] text-white"
+                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                    }`}
+                  >
+                    {isFocusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                    <span>{isFocusMode ? "退出专注" : "专注对戏"}</span>
+                  </button>
+                </div>
+                {/* Rule Mode Switcher: 《穿书自救》严格人设 vs 自由强执 */}
+                <div className="inline-flex items-center rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-0.5">
+                  <button
+                    type="button"
+                    disabled={busy || composing}
+                    onClick={() => void switchRuleMode("strict_ooc")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active.rule_mode !== "free"
+                        ? "bg-[var(--lb-ai)] text-white"
+                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                    }`}
+                  >
+                    穿书人设 · OOC {active.state?.ooc_count ?? 0}/{active.state?.max_ooc || 5}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || composing}
+                    onClick={() => void switchRuleMode("free")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active.rule_mode === "free"
+                        ? "bg-[var(--lb-ai)] text-white"
+                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                    }`}
+                  >
+                    自由强执
+                  </button>
+                </div>
                 {/* 4-Way Scene Tension Selector */}
                 <div className="inline-flex items-center rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-0.5">
                   {INTENSITY_OPTIONS.map((opt) => (
@@ -583,8 +1197,13 @@ export function WalkPage({ project }: { project: Project | null }) {
 
             {/* Theater Stream */}
             <div className="flex-1 space-y-4 overflow-y-auto px-6 py-6">
-              {parsedMessages.map((m, idx) =>
-                m.role === "user" ? (
+              {parsedMessages.map((m, idx) => {
+                const turnNo = Math.floor(idx / 2) + 1;
+                const turnOOCs =
+                  m.role === "assistant"
+                    ? (active.state?.ooc_logs ?? []).filter((e) => e.turn === turnNo)
+                    : [];
+                return m.role === "user" ? (
                   <div key={idx} className="flex justify-end">
                     <div className="max-w-[78%] rounded-2xl rounded-tr-sm border border-[var(--lb-ai-border)] bg-[var(--lb-ai)] px-4 py-2.5 text-xs leading-relaxed whitespace-pre-wrap text-white shadow-xs">
                       {m.body}
@@ -595,17 +1214,48 @@ export function WalkPage({ project }: { project: Project | null }) {
                     <div className="w-full max-w-[88%] overflow-hidden rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-surface)] shadow-xs">
                       <div className="flex items-center justify-between border-b border-[var(--lb-border)] bg-[var(--lb-elevated)] px-4 py-1.5 text-[10px] text-[var(--lb-ink-soft)]">
                         <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--lb-ai-ink)]">
-                          <Clapperboard className="h-3 w-3" /> 第 {Math.floor(idx / 2) + 1} 幕 · 现场演绎
+                          <Clapperboard className="h-3 w-3" /> 第 {turnNo} 幕 · 现场演绎
                         </span>
                         <span className="sf-tabular">{m.body.replace(/\s+/g, "").length} 字</span>
                       </div>
+                      {turnOOCs.map((ooc, oIdx) => (
+                        <div
+                          key={oIdx}
+                          className={`${
+                            ooc.delta > 0 ? "lb-chip-rose" : "lb-chip-green"
+                          } mx-4 mt-3 rounded-xl px-3.5 py-2 text-xs leading-relaxed`}
+                        >
+                          <div className="flex items-center gap-1.5 font-bold">
+                            {ooc.delta > 0 ? (
+                              <>
+                                <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  《穿书系统警告》触发 OOC 角色崩人设（+{ooc.delta} · 累计{" "}
+                                  {active.state?.ooc_count ?? 0}/{active.state?.max_ooc || 5}）
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>《人设纠偏成功》违和度下降（{ooc.delta}）</span>
+                              </>
+                            )}
+                          </div>
+                          {ooc.reason && <p className="mt-1 text-[11px]">{ooc.reason}</p>}
+                          {ooc.npc_reaction && (
+                            <p className="mt-1 text-[11px] font-semibold">
+                              NPC 自主觉醒反应：{ooc.npc_reaction}
+                            </p>
+                          )}
+                        </div>
+                      ))}
                       <div className="sf-serif border-l-2 border-[var(--lb-ai)] px-5 py-3.5 text-sm leading-relaxed whitespace-pre-wrap text-[var(--lb-ink)]">
                         {m.body}
                       </div>
                     </div>
                   </div>
-                ),
-              )}
+                );
+              })}
 
               {thinkingText && !streamingText && (
                 <div className="flex justify-start">
@@ -653,9 +1303,9 @@ export function WalkPage({ project }: { project: Project | null }) {
                 <button
                   type="button"
                   onClick={() => setShowDirector((v) => !v)}
-                  className={`ml-auto rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                  className={`ml-auto rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                     showDirector || directorNote.trim()
-                      ? "border-[var(--lb-accent)] bg-amber-500/10 text-[var(--lb-accent)]"
+                      ? "lb-chip-amber"
                       : "border-[var(--lb-border)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
                   }`}
                 >
@@ -668,7 +1318,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                   value={directorNote}
                   onChange={(e) => setDirectorNote(e.target.value)}
                   placeholder="幕后导演控制（例：让反派借故试探残玉，暂不撕破脸；正文不会泄露此条）"
-                  className="w-full rounded-xl border border-amber-500/35 bg-amber-500/8 px-3 py-1.5 text-xs text-[var(--lb-ink)] placeholder:text-[var(--lb-ink-soft)] focus:border-[var(--lb-accent)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--lb-chip-amber-border)] bg-[var(--lb-elevated)] px-3 py-1.5 text-xs text-[var(--lb-ink)] placeholder:text-[var(--lb-ink-soft)] focus:border-[var(--lb-accent)] focus:outline-none"
                 />
               )}
 
@@ -711,6 +1361,7 @@ export function WalkPage({ project }: { project: Project | null }) {
       </section>
 
       {/* Right Workbench: One-Click Finished Prose & Structured Harvest */}
+      {showRight && (
       <aside className="flex w-96 shrink-0 flex-col border-l border-[var(--lb-border)] bg-[var(--lb-surface)]">
         <div className="grid grid-cols-2 border-b border-[var(--lb-border)] p-2 gap-1.5">
           <button
@@ -834,6 +1485,23 @@ export function WalkPage({ project }: { project: Project | null }) {
                   </button>
                 )}
               </div>
+
+              {composeError && (
+                <div className="space-y-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+                  <div className="flex items-start gap-2 font-semibold text-rose-200">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                    <span>成片生成失败：{composeError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={composing || busy}
+                    onClick={() => void runCompose()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                  >
+                    <RotateCcw className="h-3 w-3" /> 重新尝试成片
+                  </button>
+                </div>
+              )}
 
               {(composeThinking || composeStream || composedChapter) && (
                 <div className="space-y-2 rounded-xl border border-[var(--lb-ai-border)] bg-[var(--lb-elevated)] p-3">
@@ -968,6 +1636,7 @@ export function WalkPage({ project }: { project: Project | null }) {
           )}
         </div>
       </aside>
+      )}
     </div>
   );
 }

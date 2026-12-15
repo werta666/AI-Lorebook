@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"storyforge/backend/internal/export"
 	"storyforge/backend/internal/model"
 	"storyforge/backend/internal/prompt"
 )
@@ -232,6 +233,32 @@ func (s *Server) handleExportProject(w http.ResponseWriter, r *http.Request) {
 	format := r.URL.Query().Get("format")
 	if format == "" {
 		format = "md"
+	}
+
+	if format == "epub" {
+		data, err := export.BuildEPUB(proj, chapters)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "epub build failed: "+err.Error())
+			return
+		}
+		esc := url.PathEscape(proj.Title + ".epub")
+		w.Header().Set("Content-Type", "application/epub+zip")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="book.epub"; filename*=UTF-8''%s`, esc))
+		_, _ = w.Write(data)
+		return
+	}
+
+	if format == "docx" {
+		data, err := export.BuildDOCX(proj, chapters)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "docx build failed: "+err.Error())
+			return
+		}
+		esc := url.PathEscape(proj.Title + ".docx")
+		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="book.docx"; filename*=UTF-8''%s`, esc))
+		_, _ = w.Write(data)
+		return
 	}
 
 	if format == "json" {

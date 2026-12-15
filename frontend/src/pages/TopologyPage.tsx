@@ -64,9 +64,9 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "人物",
     accent: "#256ef4",
     bandBg: "bg-[var(--lb-ai)]",
-    badgeBg: "bg-[var(--lb-ai-soft)]",
-    badgeText: "text-[var(--lb-ai-ink)]",
-    border: "border-[var(--lb-ai-border)]",
+    badgeBg: "lb-chip-blue",
+    badgeText: "",
+    border: "border-[var(--lb-chip-blue-border)]",
     minimapColor: "#256ef4",
     icon: Users,
   },
@@ -74,9 +74,9 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "物品",
     accent: "#d97706",
     bandBg: "bg-amber-500",
-    badgeBg: "bg-amber-500/12",
-    badgeText: "text-amber-400",
-    border: "border-amber-500/30",
+    badgeBg: "lb-chip-amber",
+    badgeText: "",
+    border: "border-[var(--lb-chip-amber-border)]",
     minimapColor: "#d97706",
     icon: Package,
   },
@@ -84,9 +84,9 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "技能",
     accent: "#0284c7",
     bandBg: "bg-sky-500",
-    badgeBg: "bg-sky-500/12",
-    badgeText: "text-sky-400",
-    border: "border-sky-500/30",
+    badgeBg: "lb-chip-blue",
+    badgeText: "",
+    border: "border-[var(--lb-chip-blue-border)]",
     minimapColor: "#0284c7",
     icon: Sparkles,
   },
@@ -94,9 +94,9 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "伏笔",
     accent: "#10b981",
     bandBg: "bg-emerald-500",
-    badgeBg: "bg-emerald-500/12",
-    badgeText: "text-emerald-400",
-    border: "border-emerald-500/30",
+    badgeBg: "lb-chip-green",
+    badgeText: "",
+    border: "border-[var(--lb-chip-green-border)]",
     minimapColor: "#10b981",
     icon: Anchor,
   },
@@ -104,9 +104,9 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "时间线",
     accent: "#14b8a6",
     bandBg: "bg-teal-500",
-    badgeBg: "bg-teal-500/12",
-    badgeText: "text-teal-400",
-    border: "border-teal-500/30",
+    badgeBg: "lb-chip-teal",
+    badgeText: "",
+    border: "border-[var(--lb-chip-teal-border)]",
     minimapColor: "#14b8a6",
     icon: Clock,
   },
@@ -907,7 +907,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
               </div>
             </div>
           ) : viewMode === "canvas" ? (
-            <div className="w-full h-full">
+            <div className="lb-dot-canvas w-full h-full bg-[var(--lb-bg)]">
               <ReactFlow
                 nodes={rfNodes}
                 edges={rfEdges}

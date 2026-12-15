@@ -49,10 +49,10 @@ type SubViewMap = {
 };
 
 const HOOK_STAGES = [
-  { key: "seed", label: "休眠种子", badge: "bg-slate-100 text-slate-700", accent: "border-t-slate-400" },
-  { key: "planted", label: "已埋设", badge: "bg-sky-50 text-sky-700", accent: "border-t-sky-500" },
-  { key: "advanced", label: "推进中", badge: "bg-amber-50 text-amber-700", accent: "border-t-amber-500" },
-  { key: "resolved", label: "已回收", badge: "bg-emerald-50 text-emerald-700", accent: "border-t-emerald-500" },
+  { key: "seed", label: "休眠种子", badge: "lb-chip-neutral", accent: "border-t-slate-400" },
+  { key: "planted", label: "已埋设", badge: "lb-chip-blue", accent: "border-t-[#0a59f7]" },
+  { key: "advanced", label: "推进中", badge: "lb-chip-amber", accent: "border-t-amber-500" },
+  { key: "resolved", label: "已回收", badge: "lb-chip-green", accent: "border-t-emerald-500" },
 ] as const;
 
 const PROFICIENCY_LEVELS = ["初窥门径", "熟练", "纯熟", "大成", "炉火纯青"];
@@ -1379,7 +1379,7 @@ export function BiblePage({ project }: { project: Project | null }) {
                   return (
                     <div
                       key={stage.key}
-                      className={`bg-slate-100/80 border border-slate-200 border-t-4 ${stage.accent} rounded-2xl p-3 space-y-2.5`}
+                      className={`rounded-2xl border border-[var(--lb-border)] border-t-4 ${stage.accent} bg-[var(--lb-elevated)] p-3.5 space-y-3 shadow-xs`}
                     >
                       <div className="flex items-center justify-between px-1">
                         <span className="text-xs font-bold text-slate-800">{stage.label}</span>
@@ -1424,14 +1424,14 @@ export function BiblePage({ project }: { project: Project | null }) {
                               </p>
 
                               <div className="flex flex-wrap gap-1.5 text-[10px] sf-tabular">
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                <span className="lb-chip-neutral px-2 py-0.5 rounded-full font-medium">
                                   埋设 Ch.{hk.planted_chapter || 0}
                                 </span>
-                                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                                <span className="lb-chip-amber px-2 py-0.5 rounded-full font-medium">
                                   预期 Ch.{hk.expected_payoff_chapter || "?"}
                                 </span>
                                 {hk.resolved_chapter > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                                  <span className="lb-chip-green px-2 py-0.5 rounded-full font-medium">
                                     回收 Ch.{hk.resolved_chapter}
                                   </span>
                                 )}
@@ -1447,7 +1447,7 @@ export function BiblePage({ project }: { project: Project | null }) {
                                 <button
                                   type="button"
                                   onClick={() => handleAdvanceHook(hk)}
-                                  className="w-full py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-[11px] font-medium inline-flex items-center justify-center gap-1 transition"
+                                  className="w-full py-1.5 rounded-xl bg-[var(--lb-elevated)] hover:bg-[var(--lb-ai)] text-[var(--lb-ink)] hover:text-white border border-[var(--lb-border)] hover:border-[var(--lb-ai)] text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition"
                                 >
                                   <CheckCircle2 className="w-3 h-3" />
                                   推进至「{nextLabel}」

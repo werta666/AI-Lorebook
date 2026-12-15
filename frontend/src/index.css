@@ -479,6 +479,106 @@ html[data-theme="forest"] option {
   overflow: hidden;
 }
 
+/* Fix React Flow canvas background honoring active theme (especially linen light mode) */
+.react-flow {
+  background-color: var(--lb-bg) !important;
+}
+
+/* HarmonyOS solid surface capsule tokens (zero washed-out translucent neon pills) */
+:root {
+  --lb-chip-blue-bg: #172d56;
+  --lb-chip-blue-fg: #9ec2ff;
+  --lb-chip-blue-border: #2a4d8f;
+  --lb-chip-amber-bg: #3b270b;
+  --lb-chip-amber-fg: #fbd38d;
+  --lb-chip-amber-border: #784f15;
+  --lb-chip-teal-bg: #0f3330;
+  --lb-chip-teal-fg: #81e6d9;
+  --lb-chip-teal-border: #1d645e;
+  --lb-chip-green-bg: #123325;
+  --lb-chip-green-fg: #86efac;
+  --lb-chip-green-border: #226649;
+  --lb-chip-rose-bg: #3f1822;
+  --lb-chip-rose-fg: #fda4af;
+  --lb-chip-rose-border: #7f2b3f;
+  --lb-chip-neutral-bg: #22262e;
+  --lb-chip-neutral-fg: #d1d7e0;
+  --lb-chip-neutral-border: #363c48;
+}
+
+html[data-theme="linen"] {
+  --lb-chip-blue-bg: #e7f0ff;
+  --lb-chip-blue-fg: #0a59f7;
+  --lb-chip-blue-border: #bdd4ff;
+  --lb-chip-amber-bg: #fef0d6;
+  --lb-chip-amber-fg: #9a4b00;
+  --lb-chip-amber-border: #f5cd8c;
+  --lb-chip-teal-bg: #e2f5f2;
+  --lb-chip-teal-fg: #0a6b61;
+  --lb-chip-teal-border: #a8dfd7;
+  --lb-chip-green-bg: #e4f6ec;
+  --lb-chip-green-fg: #146c3e;
+  --lb-chip-green-border: #b3e5c9;
+  --lb-chip-rose-bg: #fde8ec;
+  --lb-chip-rose-fg: #b81d38;
+  --lb-chip-rose-border: #f7bcc6;
+  --lb-chip-neutral-bg: #eef1f6;
+  --lb-chip-neutral-fg: #2c3442;
+  --lb-chip-neutral-border: #d8dee8;
+}
+
+html[data-theme="forest"] {
+  --lb-chip-blue-bg: #16304b;
+  --lb-chip-blue-fg: #93c5fd;
+  --lb-chip-blue-border: #28527d;
+  --lb-chip-amber-bg: #352912;
+  --lb-chip-amber-fg: #fcd34d;
+  --lb-chip-amber-border: #6b5222;
+  --lb-chip-teal-bg: #123632;
+  --lb-chip-teal-fg: #7de5d6;
+  --lb-chip-teal-border: #236860;
+  --lb-chip-green-bg: #143627;
+  --lb-chip-green-fg: #86efac;
+  --lb-chip-green-border: #256448;
+  --lb-chip-rose-bg: #3b1924;
+  --lb-chip-rose-fg: #fda4af;
+  --lb-chip-rose-border: #762d43;
+  --lb-chip-neutral-bg: #1c2924;
+  --lb-chip-neutral-fg: #d1ddd7;
+  --lb-chip-neutral-border: #2f423a;
+}
+
+.lb-chip-blue {
+  background-color: var(--lb-chip-blue-bg);
+  color: var(--lb-chip-blue-fg);
+  border: 1px solid var(--lb-chip-blue-border);
+}
+.lb-chip-amber {
+  background-color: var(--lb-chip-amber-bg);
+  color: var(--lb-chip-amber-fg);
+  border: 1px solid var(--lb-chip-amber-border);
+}
+.lb-chip-teal {
+  background-color: var(--lb-chip-teal-bg);
+  color: var(--lb-chip-teal-fg);
+  border: 1px solid var(--lb-chip-teal-border);
+}
+.lb-chip-green {
+  background-color: var(--lb-chip-green-bg);
+  color: var(--lb-chip-green-fg);
+  border: 1px solid var(--lb-chip-green-border);
+}
+.lb-chip-rose {
+  background-color: var(--lb-chip-rose-bg);
+  color: var(--lb-chip-rose-fg);
+  border: 1px solid var(--lb-chip-rose-border);
+}
+.lb-chip-neutral {
+  background-color: var(--lb-chip-neutral-bg);
+  color: var(--lb-chip-neutral-fg);
+  border: 1px solid var(--lb-chip-neutral-border);
+}
+
 .react-flow__minimap-mask {
   fill: rgba(0, 0, 0, 0.35);
 }

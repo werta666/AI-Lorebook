@@ -15,6 +15,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import {
+  Activity,
   Anchor,
   ArrowDownUp,
   ArrowLeftRight,
@@ -34,6 +35,7 @@ import {
 import { api } from "../api/client";
 import type {
   Chapter,
+  ChapterPacingPoint,
   Character,
   PlotHook,
   Project,
@@ -44,8 +46,9 @@ import type {
 import { useAppStore } from "../store/useAppStore";
 import { AutopilotModal } from "../components/AutopilotModal";
 import { EmptyState } from "../components/EmptyState";
+import { PacingCurvePanel } from "../components/PacingCurvePanel";
 
-type ViewMode = "tree" | "outline";
+type ViewMode = "tree" | "outline" | "pacing";
 type Direction = "TB" | "LR";
 type ChapterFilter = "all" | "generated" | "pending";
 
@@ -240,7 +243,7 @@ function LogicVolumeNode({ data }: NodeProps<Node<VolumeNodeData>>) {
           <div className="h-full rounded-full bg-[var(--lb-ai)]" style={{ width: `${volPct}%` }} />
         </div>
         {data.vol.irreversible_change && (
-          <div className="mt-2 line-clamp-2 rounded-lg border border-rose-500/20 bg-rose-500/8 px-2 py-1 text-[10px] leading-snug text-rose-300">
+          <div className="lb-chip-rose mt-2 line-clamp-2 rounded-lg px-2 py-1 text-[10px] font-medium leading-snug">
             不可逆转折：{data.vol.irreversible_change}
           </div>
         )}
@@ -431,6 +434,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
   const [hooks, setHooks] = useState<PlotHook[]>([]);
   const [chars, setChars] = useState<Character[]>([]);
   const [rules, setRules] = useState<WorldRule[]>([]);
+  const [pacingPoints, setPacingPoints] = useState<ChapterPacingPoint[]>([]);
 
   const [selection, setSelection] = useState<LogicSelection | null>(null);
   const [autopilotOpen, setAutopilotOpen] = useState(false);
@@ -441,13 +445,14 @@ export function LogicTreePage({ project }: { project: Project | null }) {
     if (!project) return;
     setLoading(true);
     try {
-      const [vs, cs, evs, hks, chs, rls] = await Promise.all([
+      const [vs, cs, evs, hks, chs, rls, pac] = await Promise.all([
         api.listVolumes(project.id),
         api.listChapters(project.id),
         api.listTimeline(project.id),
         api.listHooks(project.id),
         api.listCharacters(project.id),
         api.listRules(project.id),
+        api.getProjectPacing(project.id),
       ]);
       setVolumes((vs ?? []).slice().sort((a, b) => a.sort_order - b.sort_order));
       setChapters((cs ?? []).slice().sort((a, b) => a.chapter_number - b.chapter_number));
@@ -455,6 +460,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
       setHooks(hks ?? []);
       setChars(chs ?? []);
       setRules(rls ?? []);
+      setPacingPoints(pac ?? []);
     } catch (e) {
       notify((e as Error).message, "error");
     } finally {
@@ -886,6 +892,17 @@ export function LogicTreePage({ project }: { project: Project | null }) {
             >
               <ListChecks className="h-3.5 w-3.5" /> 因果脉络表
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("pacing")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
+                viewMode === "pacing"
+                  ? "bg-[var(--lb-surface)] text-[var(--lb-ai-ink)] shadow-xs"
+                  : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" /> 节奏心电图
+            </button>
           </div>
 
           <div className="inline-flex items-center rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-1">
@@ -934,8 +951,8 @@ export function LogicTreePage({ project }: { project: Project | null }) {
                 onClick={() => setShowTimeline((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
                   showTimeline
-                    ? "border-teal-500/40 bg-teal-500/10 text-teal-400"
-                    : "border-[var(--lb-border)] text-[var(--lb-ink-soft)]"
+                    ? "lb-chip-teal"
+                    : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
                 }`}
               >
                 <Clock className="h-3.5 w-3.5" /> 时间线
@@ -946,8 +963,8 @@ export function LogicTreePage({ project }: { project: Project | null }) {
                 onClick={() => setShowHooks((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
                   showHooks
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                    : "border-[var(--lb-border)] text-[var(--lb-ink-soft)]"
+                    ? "lb-chip-green"
+                    : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
                 }`}
               >
                 <Anchor className="h-3.5 w-3.5" /> 伏笔链
@@ -987,7 +1004,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
               正在构建全书逻辑树...
             </div>
           ) : viewMode === "tree" ? (
-            <div className="lb-dot-canvas h-full w-full">
+            <div className="lb-dot-canvas h-full w-full bg-[var(--lb-bg)]">
               <ReactFlow
                 nodes={rfNodes}
                 edges={rfEdges}
@@ -1041,6 +1058,15 @@ export function LogicTreePage({ project }: { project: Project | null }) {
                 <span className="text-[var(--lb-ink-soft)]">· 点击任意节点查看详情并直达写作台</span>
               </div>
             </div>
+          ) : viewMode === "pacing" ? (
+            <PacingCurvePanel
+              points={pacingPoints}
+              loading={loading}
+              onJumpToChapter={(cid) => {
+                setChapterId(cid);
+                setTab("studio");
+              }}
+            />
           ) : (
             /* Causal Outline Table Mode */
             <div className="h-full overflow-y-auto p-6 space-y-5">

@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
   Compass,
   Database,
+  Download,
   ListTree,
   Network,
   Pencil,
@@ -135,6 +137,20 @@ export function ProjectsPage({
   const [archDraft, setArchDraft] = useState<ArchitectDraft | null>(null);
   const [draftTab, setDraftTab] = useState<DraftPreviewTab>("rules");
   const [styleCloneTarget, setStyleCloneTarget] = useState<Project | null>(null);
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const downloadMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target as Node)) {
+        setDownloadMenuOpen(false);
+      }
+    };
+    if (downloadMenuOpen) {
+      window.addEventListener("mousedown", onDocClick);
+    }
+    return () => window.removeEventListener("mousedown", onDocClick);
+  }, [downloadMenuOpen]);
 
   useEffect(() => {
     if (projects.length === 0) return;
@@ -342,6 +358,22 @@ export function ProjectsPage({
               }}
             />
           </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              const target = projects.find((p) => p.id === currentProjectId) ?? projects[0] ?? null;
+              if (!target) {
+                notify("请先立项一部作品，再进行文风克隆或拆书", "info");
+                return;
+              }
+              setStyleCloneTarget(target);
+            }}
+            className="lb-chip-blue inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold shadow-xs transition hover:opacity-90"
+            title="导入参考样章提取文风指纹或反推爆款卷纲蓝图"
+          >
+            <Wand2 className="h-3.5 w-3.5" /> 文风 / 拆书
+          </button>
 
           <button
             type="button"
@@ -598,19 +630,45 @@ export function ProjectsPage({
                       </button>
                     ))}
 
-                    <div className="ml-auto flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setStyleCloneTarget(spotlight)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2.5 text-xs font-medium text-[var(--lb-ink)] transition hover:border-[var(--lb-ai-border)]"
-                      >
-                        <Wand2 className="h-3.5 w-3.5 text-[var(--lb-accent)]" /> 文风克隆
-                      </button>
+                    <div className="ml-auto flex items-center gap-2">
+                      <div ref={downloadMenuRef} className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setDownloadMenuOpen((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3.5 py-2.5 text-xs font-medium text-[var(--lb-ink)] transition hover:border-[var(--lb-ai-border)]"
+                        >
+                          <Download className="h-3.5 w-3.5 text-[var(--lb-ink-muted)]" />
+                          <span>下载</span>
+                          <ChevronDown className="h-3 w-3 text-[var(--lb-ink-soft)]" />
+                        </button>
+
+                        {downloadMenuOpen && (
+                          <div className="lb-tactile-card absolute right-0 bottom-full z-30 mb-2 w-48 rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-1.5 shadow-xl">
+                            {[
+                              { fmt: "epub", label: "EPUB 电子书 (.epub)" },
+                              { fmt: "docx", label: "Word 排版稿 (.docx)" },
+                              { fmt: "md", label: "Markdown (.md)" },
+                              { fmt: "txt", label: "纯文本 (.txt)" },
+                              { fmt: "json", label: "设定库备份 (.json)" },
+                            ].map(({ fmt, label }) => (
+                              <a
+                                key={fmt}
+                                href={`/api/projects/${spotlight.id}/export?format=${fmt}`}
+                                onClick={() => setDownloadMenuOpen(false)}
+                                className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium text-[var(--lb-ink)] transition hover:bg-[var(--lb-elevated)]"
+                              >
+                                <span>{label}</span>
+                                <Download className="h-3 w-3 text-[var(--lb-ai)]" />
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
 
                       <button
                         type="button"
                         onClick={() => openArchitect(spotlight)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--lb-ai-ink)] transition hover:brightness-110"
+                        className="lb-chip-blue inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition hover:opacity-90"
                       >
                         <Sparkles className="h-3.5 w-3.5" /> AI 构筑世界
                       </button>

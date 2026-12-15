@@ -10,6 +10,7 @@ import {
   Receipt,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   Sliders,
   Trash2,
   Upload,
@@ -19,9 +20,10 @@ import {
 import { api } from "../api/client";
 import type { LLMProvider, Project, PromptTemplateInfo, RoleRoute, UsageStats } from "../api/types";
 import { type UiTheme, useAppStore } from "../store/useAppStore";
+import { LexiconCenterPanel } from "../components/LexiconCenterPanel";
 import { StyleCloneModal } from "../components/StyleCloneModal";
 
-type SettingsTab = "models" | "prompts" | "usage";
+type SettingsTab = "models" | "lexicons" | "prompts" | "usage";
 
 const THEME_OPTIONS: { key: UiTheme; label: string; swatch: string }[] = [
   { key: "dark", label: "曜石黑", swatch: "#181B20" },
@@ -198,23 +200,23 @@ export function SettingsPage({ project }: { project: Project | null }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--lb-border)] pb-5">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">模型中心与提示词工坊</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            接入服务商并同步可用模型，直接选定主力模型即可开始创作。
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--lb-ink)]">系统设置</h1>
+          <p className="mt-1 text-sm text-[var(--lb-ink-muted)]">
+            管理模型服务商与路由、敏感词/去 AI 味词库、提示词模板与整书排版导出。
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1.5">
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2 py-1.5">
             {THEME_OPTIONS.map((t) => (
               <button
                 key={t.key}
                 type="button"
                 onClick={() => setUiTheme(t.key)}
                 className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition ${
-                  uiTheme === t.key ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:text-slate-900"
+                  uiTheme === t.key ? "lb-chip-blue" : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
                 }`}
               >
                 <span
@@ -226,9 +228,10 @@ export function SettingsPage({ project }: { project: Project | null }) {
             ))}
           </div>
 
-          <div className="flex rounded-xl border border-slate-200 bg-white p-1 text-sm font-medium">
+          <div className="flex flex-wrap rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-1 text-xs font-medium">
           {[
             { key: "models" as SettingsTab, label: "模型与服务商", icon: Cpu },
+            { key: "lexicons" as SettingsTab, label: "词库与体检", icon: ShieldAlert },
             { key: "prompts" as SettingsTab, label: "提示词工坊", icon: FileText },
             { key: "usage" as SettingsTab, label: "账单与导出", icon: Receipt },
           ].map(({ key, label, icon: Icon }) => (
@@ -237,7 +240,9 @@ export function SettingsPage({ project }: { project: Project | null }) {
               type="button"
               onClick={() => setSubTab(key)}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition-colors ${
-                subTab === key ? "bg-indigo-600 text-white" : "text-slate-600 hover:text-slate-900"
+                subTab === key
+                  ? "bg-[var(--lb-ai)] text-white"
+                  : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -247,6 +252,8 @@ export function SettingsPage({ project }: { project: Project | null }) {
           </div>
         </div>
       </div>
+
+      {subTab === "lexicons" && <LexiconCenterPanel />}
 
       {subTab === "models" && (
         <div className="space-y-5">
@@ -683,16 +690,22 @@ export function SettingsPage({ project }: { project: Project | null }) {
             {project ? (
               <div className="mt-4 flex flex-wrap gap-2.5">
                 {[
-                  { fmt: "md", label: "导出 Markdown 全文" },
-                  { fmt: "txt", label: "导出纯文本 TXT" },
-                  { fmt: "json", label: "导出全套设定 JSON" },
-                ].map(({ fmt, label }) => (
+                  { fmt: "epub", label: "导出 EPUB 电子书", primary: true },
+                  { fmt: "docx", label: "导出 Word (.docx)", primary: true },
+                  { fmt: "md", label: "导出 Markdown 全文", primary: false },
+                  { fmt: "txt", label: "导出纯文本 TXT", primary: false },
+                  { fmt: "json", label: "导出全套设定 JSON", primary: false },
+                ].map(({ fmt, label, primary }) => (
                   <a
                     key={fmt}
                     href={`/api/projects/${project.id}/export?format=${fmt}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
+                      primary
+                        ? "lb-chip-blue hover:opacity-90"
+                        : "border border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
+                    }`}
                   >
-                    <Download className="h-3.5 w-3.5 text-indigo-600" /> {label}
+                    <Download className="h-3.5 w-3.5" /> {label}
                   </a>
                 ))}
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100">

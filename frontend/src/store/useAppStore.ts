@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { api } from "../api/client";
+import type { DraftVariant } from "../api/types";
 
 export type TabKey =
   | "projects"
@@ -17,18 +19,54 @@ interface ToastState {
   kind: "info" | "error" | "success";
 }
 
+export interface VariantJobState {
+  status: "idle" | "running" | "done" | "error";
+  projectId: string;
+  chapterId: string;
+  chapterTitle: string;
+  count: number;
+  instruction: string;
+  variants: DraftVariant[];
+  error: string;
+  unread: boolean;
+  startedAt: number;
+}
+
+const INITIAL_VARIANT_JOB: VariantJobState = {
+  status: "idle",
+  projectId: "",
+  chapterId: "",
+  chapterTitle: "",
+  count: 2,
+  instruction: "",
+  variants: [],
+  error: "",
+  unread: false,
+  startedAt: 0,
+};
+
 interface AppStore {
   activeTab: TabKey;
   uiTheme: UiTheme;
   currentProjectId: string;
   currentChapterId: string;
   toast: ToastState | null;
+  variantJob: VariantJobState;
   setTab: (tab: TabKey) => void;
   setUiTheme: (theme: UiTheme) => void;
   setProjectId: (id: string) => void;
   setChapterId: (id: string) => void;
   notify: (message: string, kind?: ToastState["kind"]) => void;
   clearToast: () => void;
+  startVariantJob: (params: {
+    projectId: string;
+    chapterId: string;
+    chapterTitle: string;
+    count: number;
+    instruction: string;
+  }) => Promise<void>;
+  markVariantRead: () => void;
+  clearVariantJob: () => void;
 }
 
 function initialTab(): TabKey {
@@ -46,12 +84,13 @@ function initialTheme(): UiTheme {
   return theme;
 }
 
-export const useAppStore = create<AppStore>((set) => ({
+export const useAppStore = create<AppStore>((set, get) => ({
   activeTab: initialTab(),
   uiTheme: initialTheme(),
   currentProjectId: localStorage.getItem("sf_project_id") ?? "",
   currentChapterId: localStorage.getItem("sf_chapter_id") ?? "",
   toast: null,
+  variantJob: INITIAL_VARIANT_JOB,
   setTab: (activeTab) => set({ activeTab }),
   setUiTheme: (uiTheme) => {
     localStorage.setItem("lb_ui_theme", uiTheme);
@@ -76,4 +115,51 @@ export const useAppStore = create<AppStore>((set) => ({
     }, 3500);
   },
   clearToast: () => set({ toast: null }),
+  startVariantJob: async ({ projectId, chapterId, chapterTitle, count, instruction }) => {
+    set({
+      variantJob: {
+        status: "running",
+        projectId,
+        chapterId,
+        chapterTitle,
+        count,
+        instruction,
+        variants: [],
+        error: "",
+        unread: false,
+        startedAt: Date.now(),
+      },
+    });
+    try {
+      const variants = await api.aiDraftVariants(chapterId, {
+        count,
+        instruction,
+      });
+      set((state) => ({
+        variantJob: {
+          ...state.variantJob,
+          status: "done",
+          variants,
+          unread: true,
+        },
+      }));
+      get().notify(`《${chapterTitle}》已生成 ${variants.length} 版草稿，可在写作台或右下角悬浮球切换`, "success");
+    } catch (e) {
+      const msg = (e as Error).message || "多版抽卡生成失败";
+      set((state) => ({
+        variantJob: {
+          ...state.variantJob,
+          status: "error",
+          error: msg,
+          unread: true,
+        },
+      }));
+      get().notify(msg, "error");
+    }
+  },
+  markVariantRead: () =>
+    set((state) => ({
+      variantJob: { ...state.variantJob, unread: false },
+    })),
+  clearVariantJob: () => set({ variantJob: INITIAL_VARIANT_JOB }),
 }));

@@ -2,6 +2,7 @@ package api
 
 import (
 	"io"
+	"log"
 	"net/http"
 
 	"storyforge/backend/internal/agent"
@@ -110,6 +111,48 @@ func (s *Server) handleDeleteWalk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
+func (s *Server) handleGetWalkContext(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	snap, err := s.store.BuildWalkContextSnapshot(
+		r.Context(),
+		r.PathValue("id"),
+		q.Get("chapter_id"),
+		q.Get("persona"),
+		q.Get("session_id"),
+	)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handleSetWalkRuleMode(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RuleMode string `json:"rule_mode"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ws, err := s.store.GetWalkSession(r.Context(), r.PathValue("id"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	if req.RuleMode == "free" {
+		ws.RuleMode = "free"
+	} else {
+		ws.RuleMode = "strict_ooc"
+	}
+	updated, err := s.store.UpdateWalkSession(r.Context(), ws)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
 func (s *Server) handleWalkTurnSSE(w http.ResponseWriter, r *http.Request) {
 	var req agent.WalkTurnRequest
 	if err := decodeBody(r, &req); err != nil && err != io.EOF {
@@ -133,6 +176,7 @@ func (s *Server) handleWalkTurnSSE(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	if err != nil {
+		log.Printf("[walk.turn] session=%s error: %v", r.PathValue("id"), err)
 		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
 		return
 	}
@@ -171,6 +215,7 @@ func (s *Server) handleWalkComposeSSE(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	if err != nil {
+		log.Printf("[walk.compose] session=%s error: %v", r.PathValue("id"), err)
 		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
 		return
 	}

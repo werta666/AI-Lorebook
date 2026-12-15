@@ -501,7 +501,7 @@ func (s *Server) handleSearchChapters(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	out, err := s.store.SearchChapters(r.Context(), r.PathValue("id"), r.URL.Query().Get("q"), limit)
+	out, err := s.store.SearchChaptersHybrid(r.Context(), r.PathValue("id"), r.URL.Query().Get("q"), limit)
 	if err != nil {
 		handleStoreErr(w, err)
 		return

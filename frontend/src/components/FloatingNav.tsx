@@ -34,7 +34,7 @@ const NAV_ITEMS: {
   { key: "logic", label: "逻辑树", hint: "因果脉络与章节生成进度", needsProject: true, icon: GitFork },
   { key: "walk", label: "入戏推演", hint: "代入世界 / 时间线 / 采风", needsProject: true, icon: Compass },
   { key: "studio", label: "沉浸写作台", hint: "低眩光稿纸与 AI 精修", needsProject: true, icon: Feather },
-  { key: "settings", label: "模型中心", hint: "服务商 · 路由 · 提示词", icon: Sliders },
+  { key: "settings", label: "系统设置", hint: "模型 · 词库 · 提示词 · 导出", icon: Sliders },
 ];
 
 export function FloatingNav({ projects }: { projects: Project[] }) {

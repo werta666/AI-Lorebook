@@ -245,8 +245,14 @@ func (o *Orchestrator) RunInlineReviseStream(ctx context.Context, chapterID, sel
 	switch action {
 	case "expand":
 		actionHint = "扩写感官、环境质感与动作微表情，不推进额外剧情，不擅改人物设定与持有物。"
+	case "sensory":
+		actionHint = "扩写视觉、听觉、嗅觉、触觉与体感白描细节（光影、温湿度、器物材质、呼吸节奏），禁止空泛心理词与套话，不推进额外剧情。"
+	case "dialogue":
+		actionHint = "强化人物对话的潜台词、试探、反问与说话伴随的微动作，严格贴合各角色口吻，消除书面播音腔。"
 	case "tighten":
 		actionHint = "压缩冗余修饰，改用短句与精准动词，压低节奏增强冷峻紧张感。"
+	case "desensitize":
+		actionHint = "温和脱敏改写：消除血腥直白描写、低俗擦边或违规敏感词汇，改用克制留白、旁观视角或意象隐喻传递同等级别的压迫与张力，保持人物立场和剧情因果完全不变。"
 	}
 	if strings.TrimSpace(instruction) != "" {
 		actionHint += "\n补充要求：" + strings.TrimSpace(instruction)
