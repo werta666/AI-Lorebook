@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 
+	"storyforge/backend/internal/llm"
 	"storyforge/backend/internal/model"
 )
 
@@ -122,9 +123,15 @@ func (s *Server) handleWalkTurnSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	flusher, _ := w.(http.Flusher)
 
-	ws, err := s.orch.RunWalkTurnStream(r.Context(), r.PathValue("id"), req.Input, func(delta string) error {
-		writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
-		return nil
+	ws, err := s.orch.RunWalkTurnStreamWithCallbacks(r.Context(), r.PathValue("id"), req.Input, llm.StreamCallbacks{
+		OnDelta: func(delta string) error {
+			writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
+			return nil
+		},
+		OnThinking: func(think string) error {
+			writeSSEEvent(w, flusher, "thinking", map[string]string{"text": think})
+			return nil
+		},
 	})
 	if err != nil {
 		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})

@@ -141,6 +141,15 @@ func (s *Store) DeleteProvider(ctx context.Context, id string) error {
 
 var DefaultRoles = []string{"architect", "planner", "writer", "auditor", "reviser", "settler"}
 
+func defaultRoleMaxTokens(role string) int {
+	switch role {
+	case "architect", "writer", "reviser":
+		return 16384
+	default:
+		return 8192
+	}
+}
+
 func (s *Store) ListRoleRoutes(ctx context.Context) ([]model.RoleRoute, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT role, provider_id, model, temperature, max_tokens, input_price_per_1m, output_price_per_1m
@@ -173,7 +182,7 @@ func (s *Store) ListRoleRoutes(ctx context.Context) ([]model.RoleRoute, error) {
 			out = append(out, model.RoleRoute{
 				Role:        role,
 				Temperature: temp,
-				MaxTokens:   4096,
+				MaxTokens:   defaultRoleMaxTokens(role),
 			})
 		}
 	}
@@ -191,7 +200,7 @@ func (s *Store) GetRoleRoute(ctx context.Context, role string) (model.RoleRoute,
 		if role == "auditor" || role == "settler" {
 			temp = 0.2
 		}
-		return model.RoleRoute{Role: role, Temperature: temp, MaxTokens: 4096}, nil
+		return model.RoleRoute{Role: role, Temperature: temp, MaxTokens: defaultRoleMaxTokens(role)}, nil
 	}
 	return r, err
 }

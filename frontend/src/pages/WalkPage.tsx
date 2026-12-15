@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  Brain,
   Check,
   Compass,
   GitBranch,
@@ -8,6 +9,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Square,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -63,7 +65,9 @@ export function WalkPage({ project }: { project: Project | null }) {
 
   const [input, setInput] = useState("");
   const [streamingText, setStreamingText] = useState("");
+  const [thinkingText, setThinkingText] = useState("");
   const [busy, setBusy] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const [applyBible, setApplyBible] = useState(true);
   const [applyMemo, setApplyMemo] = useState(true);
@@ -136,8 +140,11 @@ export function WalkPage({ project }: { project: Project | null }) {
     if (!active) return;
     const msg = (textOverride ?? input).trim();
     if (!textOverride) setInput("");
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setBusy(true);
     setStreamingText("");
+    setThinkingText("");
 
     const optimistic = msg
       ? {
@@ -152,6 +159,7 @@ export function WalkPage({ project }: { project: Project | null }) {
       `/api/walk/${active.id}/turn`,
       { input: msg },
       {
+        onThinking: (t) => setThinkingText((prev) => prev + t),
         onDelta: (t) => {
           acc += t;
           setStreamingText(acc);
@@ -159,15 +167,20 @@ export function WalkPage({ project }: { project: Project | null }) {
         onDone: (ws) => {
           setActive(ws);
           setStreamingText("");
+          setThinkingText("");
           setBusy(false);
+          abortRef.current = null;
           setSessions((prev) => prev.map((x) => (x.id === ws.id ? ws : x)));
         },
         onError: (err) => {
           setBusy(false);
           setStreamingText("");
-          notify(err, "error");
+          setThinkingText("");
+          abortRef.current = null;
+          notify(err, err === "已停止生成" ? "info" : "error");
         },
       },
+      ctrl.signal,
     );
   };
 
@@ -363,7 +376,7 @@ export function WalkPage({ project }: { project: Project | null }) {
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between border-b border-slate-200 bg-white/95 px-6 py-3 backdrop-blur">
+            <div className="flex items-center justify-between border-b border-[var(--lb-border)] bg-[var(--lb-surface)] px-6 py-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">{active.title}</h3>
                 <p className="text-[11px] text-slate-500">
@@ -392,14 +405,29 @@ export function WalkPage({ project }: { project: Project | null }) {
                   <div
                     className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
                       m.role === "user"
-                        ? "bg-slate-900 text-white shadow-xs"
-                        : "sf-serif border border-slate-200 bg-white text-slate-900 shadow-[0_4px_16px_rgba(15,23,42,0.05)]"
+                        ? "bg-[var(--lb-ai)] text-white shadow-xs"
+                        : "sf-serif border border-[var(--lb-border)] bg-[var(--lb-surface)] text-[var(--lb-ink)] shadow-xs"
                     }`}
                   >
                     {m.content}
                   </div>
                 </div>
               ))}
+              {thinkingText && !streamingText && (
+                <div className="flex justify-start">
+                  <div className="inline-flex items-center gap-2 rounded-2xl border border-indigo-400/30 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-700">
+                    <Brain className="h-3.5 w-3.5 animate-pulse" />
+                    AI 正在入戏推演构思（已思考 {thinkingText.length} 字）...
+                    <button
+                      type="button"
+                      onClick={() => abortRef.current?.abort()}
+                      className="ml-2 inline-flex items-center gap-1 rounded bg-rose-600 px-2 py-0.5 text-[11px] text-white"
+                    >
+                      <Square className="h-2.5 w-2.5 fill-current" /> 停止
+                    </button>
+                  </div>
+                </div>
+              )}
               {streamingText && (
                 <div className="flex justify-start">
                   <div className="sf-serif max-w-[82%] rounded-2xl border border-indigo-300 bg-white px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap text-slate-900 shadow-sm">

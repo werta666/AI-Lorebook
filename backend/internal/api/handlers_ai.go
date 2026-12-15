@@ -4,6 +4,8 @@ import (
 	"io"
 	"net/http"
 
+	"storyforge/backend/internal/agent"
+	"storyforge/backend/internal/llm"
 	"storyforge/backend/internal/model"
 	"storyforge/backend/internal/prompt"
 )
@@ -78,9 +80,15 @@ func (s *Server) handleAIWriteSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	flusher, _ := w.(http.Flusher)
 
-	ch, err := s.orch.RunWriterStream(r.Context(), r.PathValue("id"), req.Instruction, req.SearchQuery, func(delta string) error {
-		writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
-		return nil
+	ch, err := s.orch.RunWriterStreamWithCallbacks(r.Context(), r.PathValue("id"), req.Instruction, req.SearchQuery, llm.StreamCallbacks{
+		OnDelta: func(delta string) error {
+			writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
+			return nil
+		},
+		OnThinking: func(think string) error {
+			writeSSEEvent(w, flusher, "thinking", map[string]string{"text": think})
+			return nil
+		},
 	})
 	if err != nil {
 		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
@@ -122,15 +130,53 @@ func (s *Server) handleAIReviseSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	flusher, _ := w.(http.Flusher)
 
-	ch, err := s.orch.RunReviserStream(r.Context(), r.PathValue("id"), req.Mode, req.FindingCodes, req.Instruction, req.SearchQuery, func(delta string) error {
-		writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
-		return nil
+	ch, err := s.orch.RunReviserStreamWithCallbacks(r.Context(), r.PathValue("id"), req.Mode, req.FindingCodes, req.Instruction, req.SearchQuery, llm.StreamCallbacks{
+		OnDelta: func(delta string) error {
+			writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
+			return nil
+		},
+		OnThinking: func(think string) error {
+			writeSSEEvent(w, flusher, "thinking", map[string]string{"text": think})
+			return nil
+		},
 	})
 	if err != nil {
 		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
 		return
 	}
 	writeSSEEvent(w, flusher, "done", ch)
+}
+
+func (s *Server) handleAIInlineSSE(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SelectedText string `json:"selected_text"`
+		Action       string `json:"action"`
+		Instruction  string `json:"instruction"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, _ := w.(http.Flusher)
+
+	rewritten, err := s.orch.RunInlineReviseStream(r.Context(), r.PathValue("id"), req.SelectedText, req.Action, req.Instruction, llm.StreamCallbacks{
+		OnDelta: func(delta string) error {
+			writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
+			return nil
+		},
+		OnThinking: func(think string) error {
+			writeSSEEvent(w, flusher, "thinking", map[string]string{"text": think})
+			return nil
+		},
+	})
+	if err != nil {
+		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
+		return
+	}
+	writeSSEEvent(w, flusher, "done", map[string]string{"text": rewritten})
 }
 
 func (s *Server) handleAISettle(w http.ResponseWriter, r *http.Request) {
@@ -151,6 +197,46 @@ func (s *Server) handleCommitChapter(w http.ResponseWriter, r *http.Request) {
 	res, err := s.store.CommitChapter(r.Context(), r.PathValue("id"), diff)
 	if err != nil {
 		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleAIAutopilotSSE(w http.ResponseWriter, r *http.Request) {
+	var req agent.AutopilotRequest
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, _ := w.(http.Flusher)
+
+	summary, err := s.orch.RunAutopilot(r.Context(), r.PathValue("id"), req, agent.AutopilotHooks{
+		OnEvent: func(event string, payload any) {
+			writeSSEEvent(w, flusher, event, payload)
+		},
+	})
+	if err != nil {
+		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
+		return
+	}
+	writeSSEEvent(w, flusher, "done", summary)
+}
+
+func (s *Server) handleAIStyleClone(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Samples string `json:"samples"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := s.orch.RunStyleClone(r.Context(), r.PathValue("id"), req.Samples)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, res)

@@ -1,16 +1,46 @@
-import { useState } from "react";
-import { ArrowRight, Check, Compass, Database, Network, Plus, Sparkles, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  Compass,
+  Database,
+  ListTree,
+  Network,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+} from "lucide-react";
 import { api } from "../api/client";
 import type { ArchitectDraft, Project } from "../api/types";
-import { useAppStore } from "../store/useAppStore";
+import { type UiTheme, useAppStore } from "../store/useAppStore";
 import { Modal } from "../components/Modal";
 import { EmptyState } from "../components/EmptyState";
+import { StyleCloneModal } from "../components/StyleCloneModal";
+
+interface ProjectMetrics {
+  chapters: number;
+  committed: number;
+  words: number;
+  entities: number;
+  activeHooks: number;
+}
+
+const THEME_OPTIONS: { key: UiTheme; label: string; swatch: string }[] = [
+  { key: "dark", label: "曜石黑", swatch: "#181B20" },
+  { key: "linen", label: "雅川瓷白", swatch: "#F1F3F5" },
+  { key: "forest", label: "雅丹玄青", swatch: "#16211E" },
+];
 
 type DraftPreviewTab = "rules" | "characters" | "items" | "skills" | "timeline" | "hooks" | "volumes";
 
 const GENRE_TEMPLATES = [
   {
     label: "东方仙侠",
+    tag: "因果宗门",
     genre: "东方仙侠悬疑",
     tone: "冷峻克制、宿命感",
     pov: "第三人称有限",
@@ -19,6 +49,7 @@ const GENRE_TEMPLATES = [
   },
   {
     label: "都市悬疑",
+    tag: "硬核推理",
     genre: "都市悬疑",
     tone: "阴郁压迫、硬核推理",
     pov: "双视角切换",
@@ -27,6 +58,7 @@ const GENRE_TEMPLATES = [
   },
   {
     label: "硬核科幻",
+    tag: "深空尺度",
     genre: "太空科幻",
     tone: "宏大肃杀、技术写实",
     pov: "第三人称群像",
@@ -35,6 +67,7 @@ const GENRE_TEMPLATES = [
   },
   {
     label: "朝堂权谋",
+    tag: "利益博弈",
     genre: "历史架空",
     tone: "老辣沉稳、步步惊心",
     pov: "第三人称群像",
@@ -43,6 +76,36 @@ const GENRE_TEMPLATES = [
   },
 ];
 
+function coverPalette(genre: string): { bg: string; seal: string; line: string } {
+  const g = genre || "";
+  if (/仙|侠|玄|修/.test(g)) {
+    return {
+      bg: "from-[#172a25] via-[#111e1b] to-[#0b1311]",
+      seal: "text-[#d5b374] border-[#d5b374]/35 bg-[#d5b374]/10",
+      line: "bg-[#d5b374]/40",
+    };
+  }
+  if (/悬疑|推理|罪/.test(g)) {
+    return {
+      bg: "from-[#1e2636] via-[#151b26] to-[#0e121a]",
+      seal: "text-[#8cb9ff] border-[#8cb9ff]/35 bg-[#8cb9ff]/10",
+      line: "bg-[#8cb9ff]/35",
+    };
+  }
+  if (/科幻|太空|星/.test(g)) {
+    return {
+      bg: "from-[#152436] via-[#101a28] to-[#0a1019]",
+      seal: "text-[#7dd3fc] border-[#7dd3fc]/35 bg-[#7dd3fc]/10",
+      line: "bg-[#7dd3fc]/35",
+    };
+  }
+  return {
+    bg: "from-[#281b1e] via-[#1c1315] to-[#120c0e]",
+    seal: "text-[#e0a96d] border-[#e0a96d]/35 bg-[#e0a96d]/10",
+    line: "bg-[#e0a96d]/35",
+  };
+}
+
 export function ProjectsPage({
   projects,
   onRefresh,
@@ -50,7 +113,8 @@ export function ProjectsPage({
   projects: Project[];
   onRefresh: () => Promise<void>;
 }) {
-  const { currentProjectId, setProjectId, setTab, notify } = useAppStore();
+  const { currentProjectId, setProjectId, setTab, uiTheme, setUiTheme, notify } = useAppStore();
+  const [metricsMap, setMetricsMap] = useState<Record<string, ProjectMetrics>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Project>>({
     title: "",
@@ -70,6 +134,50 @@ export function ProjectsPage({
   const [archLoading, setArchLoading] = useState(false);
   const [archDraft, setArchDraft] = useState<ArchitectDraft | null>(null);
   const [draftTab, setDraftTab] = useState<DraftPreviewTab>("rules");
+  const [styleCloneTarget, setStyleCloneTarget] = useState<Project | null>(null);
+
+  useEffect(() => {
+    if (projects.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      projects.map(async (p) => {
+        try {
+          const [chs, chars, items, skills, hooks] = await Promise.all([
+            api.listChapters(p.id),
+            api.listCharacters(p.id),
+            api.listItems(p.id),
+            api.listSkills(p.id),
+            api.listHooks(p.id),
+          ]);
+          const words = chs.reduce((s, c) => s + (c.word_count || 0), 0);
+          const committed = chs.filter((c) => c.status === "committed").length;
+          const activeHooks = hooks.filter((h) => h.status === "planted" || h.status === "advanced").length;
+          return [
+            p.id,
+            {
+              chapters: chs.length,
+              committed,
+              words,
+              entities: chars.length + items.length + skills.length,
+              activeHooks,
+            },
+          ] as const;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      const next: Record<string, ProjectMetrics> = {};
+      for (const e of entries) {
+        if (e) next[e[0]] = e[1];
+      }
+      setMetricsMap(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projects]);
 
   const handleSaveProject = async () => {
     if (!editing.title?.trim()) {
@@ -141,51 +249,126 @@ export function ProjectsPage({
     }
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">作品书架</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            先立项选定一部作品，再管理它的结构化设定、关系拓扑图、入戏推演与分章写作。
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditing({
-              title: "",
-              genre: "东方仙侠悬疑",
-              tone: "冷峻克制",
-              pov: "第三人称有限",
-              target_words: 3000,
-              prohibitions: "",
-              style_guide: "",
-              brief: "",
-            });
-            setCreateOpen(true);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-xs hover:bg-indigo-700"
-        >
-          <Plus className="h-4 w-4" /> 立项新作品
-        </button>
-      </div>
+  const openTemplateCreate = (tpl?: (typeof GENRE_TEMPLATES)[number]) => {
+    setEditing({
+      title: "",
+      genre: tpl?.genre ?? "东方仙侠悬疑",
+      tone: tpl?.tone ?? "冷峻克制",
+      pov: tpl?.pov ?? "第三人称有限",
+      target_words: 3000,
+      prohibitions: tpl?.prohibitions ?? "",
+      style_guide: "",
+      brief: tpl?.brief ?? "",
+    });
+    setCreateOpen(true);
+  };
 
+  const spotlight = projects.find((p) => p.id === currentProjectId) ?? projects[0] ?? null;
+  const otherProjects = spotlight ? projects.filter((p) => p.id !== spotlight.id) : [];
+
+  const totalWords = Object.values(metricsMap).reduce((s, m) => s + m.words, 0);
+  const totalEntities = Object.values(metricsMap).reduce((s, m) => s + m.entities, 0);
+
+  return (
+    <div className="space-y-8 pb-8">
+      {/* Editorial Header */}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--lb-border)] pb-5">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--lb-ink-muted)]">
+            <BookOpen className="h-3.5 w-3.5 text-[var(--lb-ai)]" />
+            <span>AI-Lorebook 叙事中枢</span>
+            {projects.length > 0 && (
+              <>
+                <span>·</span>
+                <span className="sf-tabular">
+                  {projects.length} 部作品 · {totalWords} 字 · {totalEntities} 项设定
+                </span>
+              </>
+            )}
+          </div>
+          <h1 className="sf-serif mt-1.5 text-3xl font-bold tracking-tight text-[var(--lb-ink)]">
+            作品书架
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1 rounded-full border border-[var(--lb-border)] bg-[var(--lb-surface)] p-1">
+            {THEME_OPTIONS.map((t) => {
+              const active = uiTheme === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setUiTheme(t.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "bg-[var(--lb-ai-soft)] text-[var(--lb-ai-ink)]"
+                      : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                  }`}
+                >
+                  <span
+                    style={{ backgroundColor: t.swatch }}
+                    className="h-2.5 w-2.5 rounded-full border border-white/25"
+                  />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--lb-border)] bg-[var(--lb-surface)] px-4 py-2 text-xs font-medium text-[var(--lb-ink)] transition hover:border-[var(--lb-ai-border)]">
+            <Upload className="h-3.5 w-3.5 text-[var(--lb-ai)]" /> 导入 JSON 备份
+            <input
+              type="file"
+              accept=".json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = async () => {
+                  try {
+                    const parsed = JSON.parse(String(reader.result || "{}"));
+                    const restored = await api.importProjectJSON(parsed);
+                    await onRefresh();
+                    setProjectId(restored.id);
+                    notify(`已恢复作品《${restored.title}》`, "success");
+                  } catch (err) {
+                    notify((err as Error).message || "JSON 备份格式有误", "error");
+                  }
+                };
+                reader.readAsText(file, "utf-8");
+              }}
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => openTemplateCreate()}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--lb-ai)] px-4.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[var(--lb-ai-hover)]"
+          >
+            <Plus className="h-4 w-4" /> 立项新作品
+          </button>
+        </div>
+      </header>
+
+      {/* New Book Onboarding Banner */}
       {guideProject && (
-        <div className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-xs">
+        <div className="lb-tactile-card rounded-3xl border border-[var(--lb-ai-border)] bg-[var(--lb-surface)] p-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-[var(--lb-ink)]">
                 「{guideProject.title}」已立项 — 选择开书方式
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                建议先补齐世界观、人物与关系，再进入写作台写第一章，防止长篇后期吃书。
+              <p className="mt-1 text-xs text-[var(--lb-ink-muted)]">
+                先构筑核心规则与人物，再进入写作台写第一章，从根源防止长篇吃书。
               </p>
             </div>
             <button
               type="button"
               onClick={() => setGuideProject(null)}
-              className="text-xs text-slate-400 hover:text-slate-700"
+              className="text-xs text-[var(--lb-ink-soft)] hover:text-[var(--lb-ink)]"
             >
               跳过引导
             </button>
@@ -198,12 +381,12 @@ export function ProjectsPage({
                 setGuideProject(null);
                 openArchitect(target);
               }}
-              className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 text-left hover:bg-indigo-100/70"
+              className="rounded-2xl border border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] p-4 text-left transition hover:brightness-110"
             >
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-indigo-800">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--lb-ai-ink)]">
                 <Sparkles className="h-4 w-4" /> 方式一：AI 一键构筑圣经
               </p>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-xs text-[var(--lb-ink-muted)]">
                 一次性生成铁律、人物、物品、技能与分卷骨架。
               </p>
             </button>
@@ -215,12 +398,12 @@ export function ProjectsPage({
                 setGuideProject(null);
                 setTab("walk");
               }}
-              className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-left hover:bg-slate-100"
+              className="rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-4 text-left transition hover:border-[var(--lb-ai-border)]"
             >
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                <Compass className="h-4 w-4 text-indigo-600" /> 方式二：沉浸采风边聊边定
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--lb-ink)]">
+                <Compass className="h-4 w-4 text-[var(--lb-ai)]" /> 方式二：沉浸采风边聊边定
               </p>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-xs text-[var(--lb-ink-muted)]">
                 进入沉浸对话由 AI 引导提问或代入试演，聊完一键沉淀入库。
               </p>
             </button>
@@ -232,12 +415,12 @@ export function ProjectsPage({
                 setGuideProject(null);
                 setTab("bible");
               }}
-              className="rounded-xl border border-slate-200 bg-white p-4 text-left hover:bg-slate-50"
+              className="rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-4 text-left transition hover:border-[var(--lb-ai-border)]"
             >
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                <Database className="h-4 w-4 text-emerald-600" /> 方式三：手动填写入设定圣经
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--lb-ink)]">
+                <Database className="h-4 w-4 text-emerald-500" /> 方式三：手动填写入设定圣经
               </p>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-xs text-[var(--lb-ink-muted)]">
                 直接进入 6 大分类台账手动录入核心设定与伏笔。
               </p>
             </button>
@@ -245,124 +428,318 @@ export function ProjectsPage({
         </div>
       )}
 
-      {projects.length === 0 ? (
+      {/* Featured Spotlight Book */}
+      {!spotlight ? (
         <EmptyState
-          title="书架空空如也"
-          desc="点击右上角「立项新作品」选一个题材模板，30 秒即可开启结构化创作。"
+          title="书架尚无作品"
+          desc="点击右上角「立项新作品」或直接选用下方创作框架，30 秒即可开启结构化长篇创作。"
           action={
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white"
+              onClick={() => openTemplateCreate()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--lb-ai)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--lb-ai-hover)]"
             >
               <Plus className="h-4 w-4" /> 立项第一本书
             </button>
           }
         />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {projects.map((p) => {
-            const selected = p.id === currentProjectId;
-            return (
-              <div
-                key={p.id}
-                className={`group flex flex-col justify-between overflow-hidden rounded-2xl border bg-white transition-all ${
-                  selected
-                    ? "border-indigo-500 shadow-[0_10px_28px_rgba(79,70,229,0.08)] ring-1 ring-indigo-500/30"
-                    : "border-slate-200 shadow-xs hover:border-slate-300 hover:shadow-md"
-                }`}
-              >
-                <div className={`h-1.5 w-full ${selected ? "bg-indigo-600" : "bg-slate-200 group-hover:bg-slate-300"}`} />
-                <div className="flex flex-1 flex-col justify-between p-5">
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h2 className="sf-serif text-lg font-bold text-slate-900">{p.title}</h2>
-                      <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                        {p.genre || "未分类"}
-                      </span>
-                    </div>
-                    <p className="sf-tabular mt-1.5 text-xs text-slate-500">
-                      {p.pov || "默认视角"} · 单章 {p.target_words} 字 · {p.tone || "默认基调"}
-                    </p>
-                    <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-slate-600">
-                      {p.brief || "暂无创作简报，点击「编辑」补充核心灵感。"}
+        (() => {
+          const m = metricsMap[spotlight.id];
+          const cover = coverPalette(spotlight.genre);
+          const commitPct = m && m.chapters > 0 ? Math.round((m.committed / m.chapters) * 100) : 0;
+
+          return (
+            <section className="lb-tactile-card overflow-hidden rounded-[24px] border border-[var(--lb-border)] bg-[var(--lb-surface)]">
+              <div className="grid lg:grid-cols-12">
+                {/* Left Hardcover Book Cover */}
+                <div
+                  className={`relative flex min-h-[260px] flex-col justify-between bg-gradient-to-br ${cover.bg} p-7 pl-9 text-white lg:col-span-4`}
+                >
+                  {/* Tactile Book Spine Crease */}
+                  <div className="pointer-events-none absolute inset-y-0 left-0 w-3.5 bg-black/30 border-r border-white/10" />
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] tracking-[0.18em] text-white/55 uppercase">
+                      LOREBOOK EDITION
+                    </span>
+                    <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cover.seal}`}>
+                      {spotlight.genre || "长篇"}
+                    </span>
+                  </div>
+
+                  <div className="my-6">
+                    <div className={`mb-4 h-0.5 w-10 rounded-full ${cover.line}`} />
+                    <h2 className="sf-serif text-3xl font-bold tracking-tight text-white">
+                      {spotlight.title}
+                    </h2>
+                    <p className="mt-2 text-xs text-white/65">
+                      {spotlight.tone || "自定义基调"}
                     </p>
                   </div>
 
-                  <div className="mt-5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3.5">
+                  <div className="sf-tabular flex items-center justify-between border-t border-white/10 pt-3.5 text-[11px] text-white/60">
+                    <span>{spotlight.pov || "第三人称"}</span>
+                    <span>单章目标 {spotlight.target_words} 字</span>
+                  </div>
+                </div>
+
+                {/* Right Editorial Control Panel */}
+                <div className="flex flex-col justify-between gap-6 p-7 lg:col-span-8">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--lb-ai-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--lb-ai-ink)]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[var(--lb-ai)]" />
+                          正在执笔
+                        </span>
+                        {spotlight.prohibitions && (
+                          <span className="truncate max-w-md text-[11px] text-[var(--lb-ink-soft)]">
+                            禁忌：{spotlight.prohibitions}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(spotlight);
+                            setCreateOpen(true);
+                          }}
+                          title="编辑作品信息"
+                          className="rounded-lg p-2 text-[var(--lb-ink-muted)] transition hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(spotlight.id, spotlight.title)}
+                          title="删除作品"
+                          className="rounded-lg p-2 text-[var(--lb-ink-soft)] transition hover:bg-rose-500/15 hover:text-rose-400"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-sm leading-relaxed text-[var(--lb-ink-muted)]">
+                      {spotlight.brief || "暂无创作简报，点击右上角编辑图标补充核心设定简报。"}
+                    </p>
+
+                    {/* Borderless Typographic KPI Strip */}
+                    <div className="space-y-2.5 pt-2">
+                      <div className="sf-tabular grid grid-cols-2 divide-x divide-[var(--lb-border)] sm:grid-cols-4">
+                        <div className="pr-4">
+                          <div className="text-xl font-bold text-[var(--lb-ink)]">
+                            {m ? `${m.committed}/${m.chapters}` : "—"}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--lb-ink-soft)]">已定稿章节</div>
+                        </div>
+                        <div className="px-4">
+                          <div className="text-xl font-bold text-[var(--lb-ink)]">
+                            {m ? m.words.toLocaleString() : "—"}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--lb-ink-soft)]">累计字数</div>
+                        </div>
+                        <div className="px-4 pt-2 sm:pt-0">
+                          <div className="text-xl font-bold text-[var(--lb-ink)]">
+                            {m ? m.entities : "—"}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--lb-ink-soft)]">设定库实体</div>
+                        </div>
+                        <div className="pl-4 pt-2 sm:pt-0">
+                          <div className="text-xl font-bold text-[var(--lb-accent)]">
+                            {m ? m.activeHooks : "—"}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--lb-ink-soft)]">活跃待收伏笔</div>
+                        </div>
+                      </div>
+
+                      <div className="h-0.5 w-full overflow-hidden rounded-full bg-[var(--lb-elevated)]">
+                        <div
+                          className="h-full rounded-full bg-[var(--lb-ai)] transition-all duration-300"
+                          style={{ width: `${commitPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Clean Action Row */}
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--lb-border)] pt-5">
                     <button
                       type="button"
                       onClick={() => {
-                        setProjectId(p.id);
+                        setProjectId(spotlight.id);
                         setTab("studio");
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[var(--lb-ai)] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[var(--lb-ai-hover)]"
                     >
-                      写作台 <ArrowRight className="h-3.5 w-3.5" />
+                      继续执笔写作 <ArrowRight className="h-3.5 w-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProjectId(p.id);
-                        setTab("bible");
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <Database className="h-3.5 w-3.5 text-emerald-600" /> 设定
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProjectId(p.id);
-                        setTab("topology");
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <Network className="h-3.5 w-3.5 text-indigo-600" /> 拓扑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProjectId(p.id);
-                        setTab("walk");
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <Compass className="h-3.5 w-3.5 text-violet-600" /> 入戏
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openArchitect(p)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" /> 构筑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditing(p);
-                        setCreateOpen(true);
-                      }}
-                      className="rounded-lg px-2 py-1.5 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                    >
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(p.id, p.title)}
-                      aria-label="删除作品"
-                      className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+
+                    {[
+                      { tab: "bible" as const, label: "设定圣经", icon: Database },
+                      { tab: "topology" as const, label: "关系拓扑", icon: Network },
+                      { tab: "outline" as const, label: "卷纲章纲", icon: ListTree },
+                      { tab: "walk" as const, label: "入戏推演", icon: Compass },
+                    ].map(({ tab, label, icon: Icon }) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => {
+                          setProjectId(spotlight.id);
+                          setTab(tab);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3.5 py-2.5 text-xs font-medium text-[var(--lb-ink)] transition hover:border-[var(--lb-ai-border)]"
+                      >
+                        <Icon className="h-3.5 w-3.5 text-[var(--lb-ink-muted)]" />
+                        {label}
+                      </button>
+                    ))}
+
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setStyleCloneTarget(spotlight)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2.5 text-xs font-medium text-[var(--lb-ink)] transition hover:border-[var(--lb-ai-border)]"
+                      >
+                        <Wand2 className="h-3.5 w-3.5 text-[var(--lb-accent)]" /> 文风克隆
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openArchitect(spotlight)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--lb-ai-ink)] transition hover:brightness-110"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" /> AI 构筑世界
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
+            </section>
+          );
+        })()
       )}
 
+      {/* Secondary Library Grid (when multiple books exist) */}
+      {otherProjects.length > 0 && (
+        <section className="space-y-3.5">
+          <h2 className="text-sm font-semibold text-[var(--lb-ink-muted)]">
+            其余馆藏作品 ({otherProjects.length})
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {otherProjects.map((p) => {
+              const m = metricsMap[p.id];
+              const cover = coverPalette(p.genre);
+              return (
+                <div
+                  key={p.id}
+                  className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-surface)] transition hover:border-[var(--lb-ai-border)]"
+                >
+                  <div className={`h-1.5 w-full bg-gradient-to-r ${cover.bg}`} />
+                  <div className="flex flex-1 flex-col justify-between p-5">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="sf-serif text-lg font-bold text-[var(--lb-ink)]">{p.title}</h3>
+                        <span className="shrink-0 rounded-md bg-[var(--lb-elevated)] px-2 py-0.5 text-[11px] text-[var(--lb-ink-muted)]">
+                          {p.genre || "长篇"}
+                        </span>
+                      </div>
+                      <p className="sf-tabular mt-1 text-[11px] text-[var(--lb-ink-soft)]">
+                        {m ? `${m.committed}/${m.chapters} 章 · ${m.words} 字 · ${m.entities} 设定` : `${p.pov} · ${p.target_words} 字/章`}
+                      </p>
+                      <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--lb-ink-muted)]">
+                        {p.brief || "暂无简报"}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 flex items-center gap-1.5 border-t border-[var(--lb-border)] pt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProjectId(p.id);
+                          setTab("studio");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[var(--lb-ai)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--lb-ai-hover)]"
+                      >
+                        执笔 <ArrowRight className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProjectId(p.id)}
+                        className="rounded-lg border border-[var(--lb-border)] px-2.5 py-1.5 text-xs text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                      >
+                        设为主书
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditing(p);
+                          setCreateOpen(true);
+                        }}
+                        className="ml-auto rounded-lg p-1.5 text-[var(--lb-ink-soft)] hover:text-[var(--lb-ink)]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(p.id, p.title)}
+                        className="rounded-lg p-1.5 text-[var(--lb-ink-soft)] hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Curated Quick-Start Inspiration Templates */}
+      <section className="space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--lb-ink)]">灵感开书模板</h2>
+            <p className="text-xs text-[var(--lb-ink-soft)]">
+              选一个题材骨架即可一键填入禁忌、视角与核心冲突，快速开写下一部作品
+            </p>
+          </div>
+        </div>
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          {GENRE_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.label}
+              type="button"
+              onClick={() => openTemplateCreate(tpl)}
+              className="group flex flex-col justify-between rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-4 text-left transition hover:border-[var(--lb-ai-border)]"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[var(--lb-ink)] group-hover:text-[var(--lb-ai-ink)]">
+                    {tpl.label}
+                  </span>
+                  <span className="rounded-full bg-[var(--lb-elevated)] px-2 py-0.5 text-[10px] text-[var(--lb-ink-muted)]">
+                    {tpl.tag}
+                  </span>
+                </div>
+                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--lb-ink-muted)]">
+                  {tpl.brief}
+                </p>
+              </div>
+              <div className="mt-3 flex items-center justify-between border-t border-[var(--lb-border)] pt-2.5 text-[11px] text-[var(--lb-ink-soft)]">
+                <span>{tpl.pov}</span>
+                <span className="text-[var(--lb-ai-ink)] opacity-80 group-hover:opacity-100">使用模板 +</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Create / Edit Project Modal */}
       <Modal
         open={createOpen}
         title={editing.id ? "编辑作品设定" : "立项新作品（支持题材模板）"}
@@ -387,7 +764,7 @@ export function ProjectsPage({
                         brief: tpl.brief,
                       })
                     }
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-indigo-400"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-[var(--lb-ai-border)]"
                   >
                     {tpl.label}
                   </button>
@@ -402,7 +779,7 @@ export function ProjectsPage({
               <input
                 value={editing.title ?? ""}
                 onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
                 placeholder="例如：青冥录"
               />
             </div>
@@ -411,7 +788,7 @@ export function ProjectsPage({
               <input
                 value={editing.genre ?? ""}
                 onChange={(e) => setEditing({ ...editing, genre: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
               />
             </div>
             <div>
@@ -419,7 +796,7 @@ export function ProjectsPage({
               <input
                 value={editing.pov ?? ""}
                 onChange={(e) => setEditing({ ...editing, pov: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
               />
             </div>
             <div>
@@ -428,7 +805,7 @@ export function ProjectsPage({
                 type="number"
                 value={editing.target_words ?? 3000}
                 onChange={(e) => setEditing({ ...editing, target_words: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
               />
             </div>
           </div>
@@ -437,7 +814,7 @@ export function ProjectsPage({
             <input
               value={editing.tone ?? ""}
               onChange={(e) => setEditing({ ...editing, tone: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
             />
           </div>
           <div>
@@ -445,7 +822,7 @@ export function ProjectsPage({
             <input
               value={editing.prohibitions ?? ""}
               onChange={(e) => setEditing({ ...editing, prohibitions: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
             />
           </div>
           <div>
@@ -454,20 +831,25 @@ export function ProjectsPage({
               rows={3}
               value={editing.brief ?? ""}
               onChange={(e) => setEditing({ ...editing, brief: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">
               取消
             </button>
-            <button type="button" onClick={() => void handleSaveProject()} className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-700">
+            <button
+              type="button"
+              onClick={() => void handleSaveProject()}
+              className="rounded-xl bg-[var(--lb-ai)] px-5 py-2 text-sm font-medium text-white hover:bg-[var(--lb-ai-hover)]"
+            >
               {editing.id ? "保存修改" : "创建作品"}
             </button>
           </div>
         </div>
       </Modal>
 
+      {/* Architect Draft Modal */}
       <Modal
         open={archOpen}
         title={`世界构筑师草案：${archTarget?.title ?? ""}`}
@@ -481,7 +863,7 @@ export function ProjectsPage({
               rows={3}
               value={archBrief}
               onChange={(e) => setArchBrief(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-[var(--lb-ai)] focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -490,7 +872,7 @@ export function ProjectsPage({
               type="button"
               disabled={archLoading}
               onClick={() => void runArchitect()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lb-ai)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--lb-ai-hover)] disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />
               {archLoading ? "构筑中..." : "生成设定草案"}
@@ -523,7 +905,7 @@ export function ProjectsPage({
                     type="button"
                     onClick={() => setDraftTab(t.key)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
-                      draftTab === t.key ? "bg-indigo-600 text-white" : "bg-white text-slate-600"
+                      draftTab === t.key ? "bg-[var(--lb-ai)] text-white" : "bg-white text-slate-600"
                     }`}
                   >
                     {t.label}
@@ -562,7 +944,7 @@ export function ProjectsPage({
                 {draftTab === "timeline" &&
                   archDraft.timeline_events?.map((ev, i) => (
                     <div key={i} className="rounded-xl border border-slate-200 bg-white p-3">
-                      <p className="font-semibold text-indigo-700">{ev.story_time} · {ev.title}</p>
+                      <p className="font-semibold text-[var(--lb-ai-ink)]">{ev.story_time} · {ev.title}</p>
                       <p className="mt-1 text-slate-600">{ev.description}</p>
                     </div>
                   ))}
@@ -585,6 +967,15 @@ export function ProjectsPage({
           )}
         </div>
       </Modal>
+
+      {styleCloneTarget && (
+        <StyleCloneModal
+          open={true}
+          onClose={() => setStyleCloneTarget(null)}
+          project={styleCloneTarget}
+          onApplied={onRefresh}
+        />
+      )}
     </div>
   );
 }

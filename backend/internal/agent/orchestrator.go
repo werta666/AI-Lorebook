@@ -62,14 +62,11 @@ func (o *Orchestrator) RunPlanner(ctx context.Context, chapterID, instruction, s
 	if err != nil {
 		return model.Chapter{}, err
 	}
-	ctxData, err := prompt.BuildChapterContext(ctx, o.store, chapterID, searchQuery)
+	ctxData, err := prompt.BuildChapterContextForRole(ctx, o.store, chapterID, "planner", instruction, searchQuery)
 	if err != nil {
 		return model.Chapter{}, err
 	}
-	sysPrompt, err := prompt.ResolvePrompt(ctx, o.store, "planner")
-	if err != nil {
-		return model.Chapter{}, err
-	}
+	sysPrompt := ctxData.SystemPrompt
 
 	var userMsg strings.Builder
 	userMsg.WriteString(ctxData.UserContext)
@@ -87,11 +84,15 @@ func (o *Orchestrator) RunPlanner(ctx context.Context, chapterID, instruction, s
 }
 
 func (o *Orchestrator) RunWriterStream(ctx context.Context, chapterID, instruction, searchQuery string, onDelta func(string) error) (model.Chapter, error) {
+	return o.RunWriterStreamWithCallbacks(ctx, chapterID, instruction, searchQuery, llm.StreamCallbacks{OnDelta: onDelta})
+}
+
+func (o *Orchestrator) RunWriterStreamWithCallbacks(ctx context.Context, chapterID, instruction, searchQuery string, cb llm.StreamCallbacks) (model.Chapter, error) {
 	ch, err := o.store.GetChapter(ctx, chapterID)
 	if err != nil {
 		return model.Chapter{}, err
 	}
-	ctxData, err := prompt.BuildChapterContext(ctx, o.store, chapterID, searchQuery)
+	ctxData, err := prompt.BuildChapterContextForRole(ctx, o.store, chapterID, "writer", instruction, searchQuery)
 	if err != nil {
 		return model.Chapter{}, err
 	}
@@ -103,9 +104,9 @@ func (o *Orchestrator) RunWriterStream(ctx context.Context, chapterID, instructi
 	}
 	userMsg.WriteString("\n请直接写出本章完整正文：")
 
-	res, err := o.router.StreamRole(ctx, ch.ProjectID, ch.ID, "writer", ctxData.SystemPrompt, []llm.Message{
+	res, err := o.router.StreamRoleWithCallbacks(ctx, ch.ProjectID, ch.ID, "writer", ctxData.SystemPrompt, []llm.Message{
 		{Role: "user", Content: userMsg.String()},
-	}, onDelta)
+	}, cb)
 	if err != nil {
 		return model.Chapter{}, err
 	}
@@ -162,6 +163,10 @@ func (o *Orchestrator) RunAuditor(ctx context.Context, chapterID, searchQuery st
 }
 
 func (o *Orchestrator) RunReviserStream(ctx context.Context, chapterID, mode string, findingCodes []string, instruction, searchQuery string, onDelta func(string) error) (model.Chapter, error) {
+	return o.RunReviserStreamWithCallbacks(ctx, chapterID, mode, findingCodes, instruction, searchQuery, llm.StreamCallbacks{OnDelta: onDelta})
+}
+
+func (o *Orchestrator) RunReviserStreamWithCallbacks(ctx context.Context, chapterID, mode string, findingCodes []string, instruction, searchQuery string, cb llm.StreamCallbacks) (model.Chapter, error) {
 	ch, err := o.store.GetChapter(ctx, chapterID)
 	if err != nil {
 		return model.Chapter{}, err
@@ -213,13 +218,50 @@ func (o *Orchestrator) RunReviserStream(ctx context.Context, chapterID, mode str
 	}
 	fmt.Fprintf(&userMsg, "\n# 待修订带行号原文\n%s\n请输出修订后的完整章节正文：", NumberLines(body))
 
-	res, err := o.router.StreamRole(ctx, ch.ProjectID, ch.ID, "reviser", sysPrompt, []llm.Message{
+	res, err := o.router.StreamRoleWithCallbacks(ctx, ch.ProjectID, ch.ID, "reviser", sysPrompt, []llm.Message{
 		{Role: "user", Content: userMsg.String()},
-	}, onDelta)
+	}, cb)
 	if err != nil {
 		return model.Chapter{}, err
 	}
 	return o.store.SaveChapterDraft(ctx, chapterID, strings.TrimSpace(res.Content), "revise", "AI reviser ("+mode+")")
+}
+
+// RunInlineReviseStream rewrites only a selected text span using ultra-compact inline context.
+func (o *Orchestrator) RunInlineReviseStream(ctx context.Context, chapterID, selectedText, action, instruction string, cb llm.StreamCallbacks) (string, error) {
+	if strings.TrimSpace(selectedText) == "" {
+		return "", fmt.Errorf("请先选中需要精修的段落文本")
+	}
+	ch, err := o.store.GetChapter(ctx, chapterID)
+	if err != nil {
+		return "", err
+	}
+	inlineCtx, err := prompt.BuildInlineContext(ctx, o.store, chapterID, selectedText)
+	if err != nil {
+		return "", err
+	}
+
+	actionHint := "去 AI 味并保留原意，消除「不由自主」「一丝不易察觉」「空气仿佛凝固」等套话，用感官动作与克制白描重写。"
+	switch action {
+	case "expand":
+		actionHint = "扩写感官、环境质感与动作微表情，不推进额外剧情，不擅改人物设定与持有物。"
+	case "tighten":
+		actionHint = "压缩冗余修饰，改用短句与精准动词，压低节奏增强冷峻紧张感。"
+	}
+	if strings.TrimSpace(instruction) != "" {
+		actionHint += "\n补充要求：" + strings.TrimSpace(instruction)
+	}
+
+	sysPrompt := "你是小说定点精修编辑。只输出替换后的选段正文，严禁添加解释、引号包裹、标题或前后说明。"
+	userMsg := fmt.Sprintf("%s\n# 精修要求\n%s\n\n# 原选段文本\n%s\n\n请直接输出精修后的替换文本：", inlineCtx, actionHint, selectedText)
+
+	res, err := o.router.StreamRoleWithCallbacks(ctx, ch.ProjectID, ch.ID, "reviser", sysPrompt, []llm.Message{
+		{Role: "user", Content: userMsg},
+	}, cb)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Content), nil
 }
 
 func (o *Orchestrator) RunSettler(ctx context.Context, chapterID string) (model.Chapter, error) {

@@ -69,6 +69,10 @@ func (o *Orchestrator) RunRelationMiner(ctx context.Context, projectID string) (
 }
 
 func (o *Orchestrator) RunWalkTurnStream(ctx context.Context, sessionID, userInput string, onDelta func(string) error) (model.WalkSession, error) {
+	return o.RunWalkTurnStreamWithCallbacks(ctx, sessionID, userInput, llm.StreamCallbacks{OnDelta: onDelta})
+}
+
+func (o *Orchestrator) RunWalkTurnStreamWithCallbacks(ctx context.Context, sessionID, userInput string, cb llm.StreamCallbacks) (model.WalkSession, error) {
 	ws, err := o.store.GetWalkSession(ctx, sessionID)
 	if err != nil {
 		return ws, err
@@ -108,7 +112,7 @@ func (o *Orchestrator) RunWalkTurnStream(ctx context.Context, sessionID, userInp
 	msgs = append(msgs, llm.Message{Role: "user", Content: userText})
 
 	// Use planner role route for fast interactive storytelling
-	res, err := o.router.StreamRole(ctx, ws.ProjectID, ws.ChapterID, "planner", sysPrompt, msgs, onDelta)
+	res, err := o.router.StreamRoleWithCallbacks(ctx, ws.ProjectID, ws.ChapterID, "planner", sysPrompt, msgs, cb)
 	if err != nil {
 		return ws, err
 	}

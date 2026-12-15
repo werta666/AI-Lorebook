@@ -167,3 +167,11 @@ func TestFullPipelineWithMockLLM(t *testing.T) {
 		t.Fatalf("expected 6 usage calls, got %d err=%v", usage.TotalCalls, err)
 	}
 }
+
+func TestExtractJSONStripsThinkTags(t *testing.T) {
+	raw := "<think>仔细思考结构...</think>\n```json\n{\"summary\":\"ok\",\"findings\":[]}\n```"
+	out, err := agent.ExtractJSON[model.AuditReport](raw)
+	if err != nil || out.Summary != "ok" {
+		t.Fatalf("ExtractJSON failed on <think> wrapped output: err=%v out=%+v", err, out)
+	}
+}

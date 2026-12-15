@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   BookOpen,
   FileText,
@@ -10,7 +11,10 @@ import {
   Plus,
   Save,
   Trash2,
+  TrendingUp,
+  Upload,
   Users,
+  Zap,
 } from "lucide-react";
 import { api } from "../api/client";
 import type {
@@ -25,7 +29,9 @@ import type {
   WorldRule,
 } from "../api/types";
 import { useAppStore } from "../store/useAppStore";
+import { AutopilotModal } from "../components/AutopilotModal";
 import { EmptyState } from "../components/EmptyState";
+import { Modal } from "../components/Modal";
 
 type OutlineView = "storyboard" | "detail";
 
@@ -59,6 +65,25 @@ export function OutlinePage({ project }: { project: Project | null }) {
 
   const [newVolTitle, setNewVolTitle] = useState("");
   const [newChTitle, setNewChTitle] = useState("");
+  const [autopilotOpen, setAutopilotOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importVolumeId, setImportVolumeId] = useState("");
+  const [importCommitted, setImportCommitted] = useState(false);
+  const [importing, setImporting] = useState(false);
+
+  const detectedImportCount = useMemo(() => {
+    if (!importText.trim()) return 0;
+    const lines = importText.replace(/\r\n/g, "\n").split("\n");
+    const re = /^(?:#{1,3}\s+)?(?:第[零一二三四五六七八九十百千万0-9]+[章回节卷]|Chapter\s+\d+|楔子|序章|序幕|尾声|番外)/;
+    const mdRe = /^##\s+/;
+    let count = 0;
+    for (const l of lines) {
+      const t = l.trim();
+      if (t.length <= 60 && (re.test(t) || mdRe.test(t))) count++;
+    }
+    return count > 0 ? count : 1;
+  }, [importText]);
 
   const loadAll = async () => {
     if (!project) return;
@@ -96,6 +121,32 @@ export function OutlinePage({ project }: { project: Project | null }) {
     chars.forEach((c) => m.set(c.id, c));
     return m;
   }, [chars]);
+
+  const maxChapterNum = chapters.reduce((m, c) => Math.max(m, c.chapter_number), 0);
+  const latestChapter = chapters[chapters.length - 1] ?? null;
+
+  const overdueHooks = useMemo(() => {
+    return hooks.filter((h) => {
+      if (h.status !== "planted" && h.status !== "advanced") return false;
+      const due = h.expected_payoff_chapter > 0 && maxChapterNum >= h.expected_payoff_chapter;
+      const stale = h.last_advanced_chapter > 0 && maxChapterNum - h.last_advanced_chapter >= 5;
+      return due || stale;
+    });
+  }, [hooks, maxChapterNum]);
+
+  const sparkPoints = useMemo(() => {
+    if (chapters.length < 2) return "";
+    const w = 140;
+    const h = 30;
+    const maxWords = Math.max(project?.target_words || 3000, ...chapters.map((c) => c.word_count || 0), 1);
+    return chapters
+      .map((c, idx) => {
+        const x = (idx / (chapters.length - 1)) * w;
+        const y = h - Math.round(((c.word_count || 0) / maxWords) * (h - 6)) - 3;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+  }, [chapters, project?.target_words]);
 
   if (!project) {
     return <EmptyState title="未选择作品" desc="请先在「作品书架」创建或选择一个作品。" />;
@@ -329,6 +380,27 @@ export function OutlinePage({ project }: { project: Project | null }) {
     (c) => !c.volume_id || !volumes.some((v) => v.id === c.volume_id),
   );
 
+  const bindHookToLatest = async (hookId: string, hookTitle: string) => {
+    if (!latestChapter) return;
+    if (latestChapter.bound_entities.hook_ids.includes(hookId)) {
+      notify(`「${hookTitle}」已绑定到第${latestChapter.chapter_number}章`, "info");
+      return;
+    }
+    try {
+      await api.updateChapter(latestChapter.id, {
+        ...latestChapter,
+        bound_entities: {
+          ...latestChapter.bound_entities,
+          hook_ids: [...latestChapter.bound_entities.hook_ids, hookId],
+        },
+      });
+      notify(`已将伏笔「${hookTitle}」绑定到第${latestChapter.chapter_number}章`, "success");
+      await loadAll();
+    } catch (e) {
+      notify((e as Error).message, "error");
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header + View Toggle */}
@@ -342,37 +414,86 @@ export function OutlinePage({ project }: { project: Project | null }) {
           </p>
         </div>
 
-        <div className="inline-flex items-center bg-white border border-slate-200 p-1 rounded-xl shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setViewMode("storyboard")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-              viewMode === "storyboard"
-                ? "bg-indigo-600 text-white"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+            onClick={() => setAutopilotOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
           >
-            <Kanban className="w-3.5 h-3.5" />
-            故事节拍板
+            <Zap className="h-3.5 w-3.5" /> 批量连写队列
           </button>
+
           <button
             type="button"
-            onClick={() => setViewMode("detail")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-              viewMode === "detail"
-                ? "bg-indigo-600 text-white"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+            onClick={() => {
+              setImportVolumeId(volumes[0]?.id ?? "");
+              setImportOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50"
           >
-            <ListChecks className="w-3.5 h-3.5" />
-            细纲与绑定详情
+            <Upload className="h-3.5 w-3.5 text-indigo-600" /> 导入稿件 (.txt/.md)
           </button>
+
+          <div className="inline-flex items-center bg-white border border-slate-200 p-1 rounded-xl shadow-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode("storyboard")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                viewMode === "storyboard"
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Kanban className="w-3.5 h-3.5" />
+              故事节拍板
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("detail")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                viewMode === "detail"
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              细纲与绑定详情
+            </button>
+          </div>
         </div>
       </div>
 
       {viewMode === "storyboard" ? (
         <div className="space-y-5">
           {/* Quick Creation Strip */}
+          {overdueHooks.length > 0 && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold text-amber-400">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>伏笔超期 / 久未推进雷达（{overdueHooks.length} 条需关注）</span>
+                </div>
+                <span className="text-[11px] text-slate-500">点击可直接绑定到最新章节避免遗忘回收</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {overdueHooks.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => void bindHookToLatest(h.id, h.title)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:border-amber-400"
+                  >
+                    <span>《{h.title}》</span>
+                    <span className="sf-tabular opacity-75">
+                      预期 Ch.{h.expected_payoff_chapter || "?"}
+                    </span>
+                    {latestChapter && <span className="text-indigo-600">+ 绑至 Ch.{latestChapter.chapter_number}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 sf-tabular">
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-900">
@@ -387,6 +508,22 @@ export function OutlinePage({ project }: { project: Project | null }) {
                 <BookOpen className="w-4 h-4 text-slate-400" />
                 累计 {chapters.reduce((acc, c) => acc + (c.word_count || 0), 0)} 字
               </span>
+              {sparkPoints && (
+                <span className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
+                  <TrendingUp className="w-3.5 h-3.5 text-indigo-500" />
+                  <span className="text-[11px] text-slate-500">篇幅曲线</span>
+                  <svg width="140" height="30" viewBox="0 0 140 30" className="overflow-visible">
+                    <polyline
+                      fill="none"
+                      stroke="var(--lb-ai)"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={sparkPoints}
+                    />
+                  </svg>
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -677,6 +814,106 @@ export function OutlinePage({ project }: { project: Project | null }) {
           </div>
         </div>
       )}
+
+      <AutopilotModal
+        open={autopilotOpen}
+        onClose={() => setAutopilotOpen(false)}
+        project={project}
+        chapters={chapters}
+        defaultVolumeId={volumes[0]?.id ?? ""}
+        onCompleted={loadAll}
+      />
+
+      <Modal open={importOpen} onClose={() => setImportOpen(false)} title="导入已有稿件 (.txt / .md) 并自动拆章" wide>
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-slate-500">
+              自动按「第X章 / ## 标题 / 序章」切分并写入章节与 FTS5 索引。
+            </p>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100">
+              <Upload className="h-3.5 w-3.5" /> 选择本地文件
+              <input
+                type="file"
+                accept=".txt,.md"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => setImportText(typeof reader.result === "string" ? reader.result : "");
+                  reader.readAsText(file, "utf-8");
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          <textarea
+            rows={10}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder={"第一章 风起青冥\n雨夜铜灯未灭...\n\n第二章 鬼市试剑\n..."}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 leading-relaxed text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              {volumes.length > 0 && (
+                <select
+                  value={importVolumeId}
+                  onChange={(e) => setImportVolumeId(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+                >
+                  {volumes.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      放入：{v.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <label className="flex cursor-pointer items-center gap-1.5 text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={importCommitted}
+                  onChange={(e) => setImportCommitted(e.target.checked)}
+                  className="accent-indigo-600"
+                />
+                直接标记为「已定稿正史」
+              </label>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span className="sf-tabular text-slate-500">
+                预计拆分 <strong className="text-indigo-600">{detectedImportCount}</strong> 章
+              </span>
+              <button
+                type="button"
+                disabled={importing || !importText.trim()}
+                onClick={async () => {
+                  setImporting(true);
+                  try {
+                    const res = await api.importManuscript(project.id, {
+                      text: importText,
+                      volume_id: importVolumeId,
+                      mark_committed: importCommitted,
+                    });
+                    notify(`成功导入 ${res.imported} 章正文`, "success");
+                    setImportOpen(false);
+                    setImportText("");
+                    await loadAll();
+                  } catch (e) {
+                    notify((e as Error).message, "error");
+                  } finally {
+                    setImporting(false);
+                  }
+                }}
+                className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {importing ? "导入中..." : "确认拆章导入"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

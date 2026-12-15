@@ -61,8 +61,13 @@ func (r *Router) Resolve(ctx context.Context, role string) (ResolvedRoute, error
 			return ResolvedRoute{}, fmt.Errorf("角色 %s 未指定模型且服务商 %s 未配置模型列表", role, provider.Name)
 		}
 	}
-	if route.MaxTokens <= 0 {
-		route.MaxTokens = 4096
+	minTokens := 16384
+	switch role {
+	case "writer", "reviser":
+		minTokens = 12288
+	}
+	if route.MaxTokens < minTokens {
+		route.MaxTokens = minTokens
 	}
 	return ResolvedRoute{Provider: provider, Route: route}, nil
 }
@@ -88,17 +93,21 @@ func (r *Router) CompleteRole(ctx context.Context, projectID, chapterID, role, s
 }
 
 func (r *Router) StreamRole(ctx context.Context, projectID, chapterID, role, system string, messages []Message, onDelta func(string) error) (CompletionResult, error) {
+	return r.StreamRoleWithCallbacks(ctx, projectID, chapterID, role, system, messages, StreamCallbacks{OnDelta: onDelta})
+}
+
+func (r *Router) StreamRoleWithCallbacks(ctx context.Context, projectID, chapterID, role, system string, messages []Message, cb StreamCallbacks) (CompletionResult, error) {
 	resolved, err := r.Resolve(ctx, role)
 	if err != nil {
 		return CompletionResult{}, err
 	}
-	res, err := r.client.Stream(ctx, resolved.Provider, CompletionRequest{
+	res, err := r.client.StreamWithCallbacks(ctx, resolved.Provider, CompletionRequest{
 		Model:       resolved.Route.Model,
 		System:      system,
 		Messages:    messages,
 		Temperature: resolved.Route.Temperature,
 		MaxTokens:   resolved.Route.MaxTokens,
-	}, onDelta)
+	}, cb)
 	if err != nil {
 		return res, err
 	}

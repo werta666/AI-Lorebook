@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"storyforge/backend/internal/model"
@@ -241,7 +242,8 @@ func (s *Server) handleExportProject(w http.ResponseWriter, r *http.Request) {
 		timeline, _ := s.store.ListTimelineEvents(ctx, id)
 		hooks, _ := s.store.ListPlotHooks(ctx, id)
 		volumes, _ := s.store.ListVolumes(ctx, id)
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-backup.json"`, proj.Title))
+		esc := url.PathEscape(proj.Title + "-backup.json")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="lorebook-backup.json"; filename*=UTF-8''%s`, esc))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"project":         proj,
 			"world_rules":     rules,
@@ -281,7 +283,8 @@ func (s *Server) handleExportProject(w http.ResponseWriter, r *http.Request) {
 	if format == "txt" {
 		ext = "txt"
 	}
+	esc := url.PathEscape(proj.Title + "." + ext)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, proj.Title, ext))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="book.%s"; filename*=UTF-8''%s`, ext, esc))
 	_, _ = w.Write([]byte(b.String()))
 }

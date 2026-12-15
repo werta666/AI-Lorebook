@@ -7,6 +7,7 @@ import type {
   EntityRelation,
   Item,
   LLMProvider,
+  ManuscriptImportResult,
   PlotHook,
   Project,
   PromptTemplateInfo,
@@ -15,6 +16,7 @@ import type {
   Skill,
   StateDiff,
   StateSnapshot,
+  StyleCloneResult,
   TimelineEvent,
   TopologyGraph,
   UsageStats,
@@ -51,15 +53,29 @@ export async function postSSE<T = Chapter>(
   body: unknown,
   handlers: {
     onDelta: (text: string) => void;
+    onThinking?: (text: string) => void;
+    onEvent?: (eventName: string, payload: unknown) => void;
     onDone: (result: T) => void;
     onError: (msg: string) => void;
   },
+  signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError") {
+      handlers.onError("已停止生成");
+      return;
+    }
+    handlers.onError((err as Error)?.message || "网络请求失败");
+    return;
+  }
   if (!res.ok || !res.body) {
     const errText = await res.text();
     handlers.onError(errText || `HTTP ${res.status}`);
@@ -85,26 +101,40 @@ export async function postSSE<T = Chapter>(
     const raw = dataLines.join("\n");
     try {
       const parsed = JSON.parse(raw);
-      if (eventName === "delta") handlers.onDelta(parsed.text ?? "");
-      else if (eventName === "done") handlers.onDone(parsed as T);
+      if (eventName === "delta") {
+        handlers.onDelta(parsed.text ?? "");
+        handlers.onEvent?.(eventName, parsed);
+      } else if (eventName === "thinking") {
+        handlers.onThinking?.(parsed.text ?? "");
+        handlers.onEvent?.(eventName, parsed);
+      } else if (eventName === "done") handlers.onDone(parsed as T);
       else if (eventName === "error") handlers.onError(parsed.error ?? "stream error");
+      else handlers.onEvent?.(eventName, parsed);
     } catch {
       // ignore malformed chunk
     }
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx: number;
-    while ((idx = buffer.indexOf("\n\n")) >= 0) {
-      const block = buffer.slice(0, idx);
-      buffer = buffer.slice(idx + 2);
-      if (block.trim()) dispatchBlock(block);
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx: number;
+      while ((idx = buffer.indexOf("\n\n")) >= 0) {
+        const block = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        if (block.trim()) dispatchBlock(block);
+      }
     }
+    if (buffer.trim()) dispatchBlock(buffer);
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError") {
+      handlers.onError("已停止生成");
+      return;
+    }
+    handlers.onError((err as Error)?.message || "流式读取中断");
   }
-  if (buffer.trim()) dispatchBlock(buffer);
 }
 
 export const api = {
@@ -283,4 +313,24 @@ export const api = {
 
   getUsage: (projectId = "") =>
     request<UsageStats>(`/api/usage${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
+
+  // Productivity & Clone / Import
+  aiStyleClone: (pid: string, samples: string) =>
+    request<StyleCloneResult>(`/api/projects/${pid}/ai/style-clone`, {
+      method: "POST",
+      body: JSON.stringify({ samples }),
+    }),
+  importManuscript: (
+    pid: string,
+    payload: { text: string; volume_id?: string; mark_committed?: boolean },
+  ) =>
+    request<ManuscriptImportResult>(`/api/projects/${pid}/import-manuscript`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  importProjectJSON: (backup: unknown) =>
+    request<Project>("/api/projects/import-json", {
+      method: "POST",
+      body: JSON.stringify(backup),
+    }),
 };

@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   Loader2,
   MapPin,
+  Network,
   Package,
   Plus,
   Search,
@@ -34,12 +35,13 @@ import type {
 } from "../api/types";
 import { useAppStore } from "../store/useAppStore";
 import { EmptyState } from "../components/EmptyState";
+import { FactionOrgTree } from "../components/FactionOrgTree";
 
 type BibleTab = "rules" | "characters" | "timeline" | "items" | "skills" | "hooks";
 
 type SubViewMap = {
   rules: "cards" | "table";
-  characters: "cards" | "kanban" | "table";
+  characters: "cards" | "faction" | "table";
   timeline: "vertical" | "horizontal" | "table";
   items: "cards" | "table";
   skills: "cards" | "table";
@@ -54,23 +56,6 @@ const HOOK_STAGES = [
 ] as const;
 
 const PROFICIENCY_LEVELS = ["初窥门径", "熟练", "纯熟", "大成", "炉火纯青"];
-
-const CHAR_AVATAR_GRADIENTS = [
-  "from-indigo-500 to-violet-600",
-  "from-sky-500 to-indigo-600",
-  "from-emerald-500 to-teal-600",
-  "from-amber-500 to-orange-600",
-  "from-rose-500 to-pink-600",
-  "from-slate-600 to-slate-800",
-];
-
-function avatarGradient(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  }
-  return CHAR_AVATAR_GRADIENTS[Math.abs(hash) % CHAR_AVATAR_GRADIENTS.length];
-}
 
 function charStatusMeta(status: string) {
   const s = (status || "").toLowerCase();
@@ -155,10 +140,13 @@ export function BiblePage({ project }: { project: Project | null }) {
   const currentProjectId = project?.id ?? "";
   const projectTitle = project?.title ?? "";
 
+  const initialSub =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("sub") : null;
+
   const [activeTab, setActiveTab] = useState<BibleTab>("characters");
   const [subViews, setSubViews] = useState<SubViewMap>({
     rules: "cards",
-    characters: "cards",
+    characters: initialSub === "faction" ? "faction" : initialSub === "table" ? "table" : "cards",
     timeline: "vertical",
     items: "cards",
     skills: "cards",
@@ -517,16 +505,6 @@ export function BiblePage({ project }: { project: Project | null }) {
     }
   }, [selectedSnapshot]);
 
-  // Faction Kanban grouping for Characters
-  const factionGroups = useMemo(() => {
-    const map = new Map<string, Character[]>();
-    filteredChars.forEach((c) => {
-      const key = c.faction?.trim() || "散修 / 未归属";
-      map.set(key, [...(map.get(key) ?? []), c]);
-    });
-    return Array.from(map.entries());
-  }, [filteredChars]);
-
   if (!currentProjectId) {
     return (
       <EmptyState
@@ -554,7 +532,7 @@ export function BiblePage({ project }: { project: Project | null }) {
       activeTab === "characters"
         ? [
             { key: "cards", label: "立绘卡", icon: LayoutGrid },
-            { key: "kanban", label: "阵营看板", icon: Kanban },
+            { key: "faction", label: "阵营架构图", icon: Network },
             { key: "table", label: "表格", icon: Table2 },
           ]
         : activeTab === "timeline"
@@ -811,106 +789,103 @@ export function BiblePage({ project }: { project: Project | null }) {
                 {filteredChars.map((ch) => {
                   const st = charStatusMeta(ch.status);
                   const initial = (ch.name || "?").slice(0, 1);
+                  const traitLine = [ch.personality, ch.voice_style].filter(Boolean).join(" · ");
                   return (
                     <div
                       key={ch.id}
-                      className="group bg-white border border-slate-200 rounded-2xl p-5 shadow-xs hover:shadow-md hover:border-indigo-200 transition flex flex-col justify-between gap-4"
+                      className="group lb-tactile-card rounded-[20px] border border-[var(--lb-border)] bg-[var(--lb-surface)] p-5 transition hover:border-[var(--lb-ai-border)] flex flex-col justify-between gap-3.5"
                     >
-                      <div className="space-y-3">
+                      <div>
+                        {/* Clean Header: Neutral Titanium Monogram + Name + Quiet Metadata */}
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div
-                              className={`relative w-12 h-12 rounded-2xl bg-gradient-to-br ${avatarGradient(
-                                ch.name,
-                              )} text-white flex items-center justify-center text-lg font-bold shrink-0 shadow-xs`}
-                            >
+                            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--lb-border-strong)] bg-[var(--lb-elevated)] sf-serif text-base font-bold text-[var(--lb-ink)]">
                               {initial}
                               <span
-                                className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${st.dot}`}
+                                className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--lb-surface)] ${st.dot}`}
                               />
                             </div>
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <h3 className="text-base font-bold text-slate-900 truncate">
+                              <div className="flex items-center gap-2">
+                                <h3 className="sf-serif text-base font-bold text-[var(--lb-ink)] truncate">
                                   {ch.name}
                                 </h3>
-                                <span
-                                  className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${st.pill}`}
-                                >
-                                  {st.label}
+                                <span className="text-[11px] font-medium text-[var(--lb-ink-muted)]">
+                                  · {st.label}
                                 </span>
                               </div>
-                              {Array.isArray(ch.aliases) && ch.aliases.length > 0 && (
-                                <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                                  别称：{ch.aliases.join("、")}
-                                </div>
-                              )}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--lb-ink-soft)]">
+                                {ch.role && <span className="text-[var(--lb-ai-ink)] font-medium">{charRoleLabel(ch.role)}</span>}
+                                {ch.faction && (
+                                  <>
+                                    <span>·</span>
+                                    <span>{ch.faction}</span>
+                                  </>
+                                )}
+                                {ch.power_level && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-[var(--lb-accent)]">{ch.power_level}</span>
+                                  </>
+                                )}
+                              </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-0.5 opacity-75 group-hover:opacity-100 shrink-0">
+                          <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 shrink-0">
                             <button
                               type="button"
                               onClick={() => openEditModal(ch)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50"
+                              className="p-1.5 rounded-lg text-[var(--lb-ink-muted)] hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDelete(ch.id, ch.name)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              className="p-1.5 rounded-lg text-[var(--lb-ink-soft)] hover:bg-rose-500/15 hover:text-rose-400"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap gap-1.5 text-[11px]">
-                          {ch.role && (
-                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-medium">
-                              {charRoleLabel(ch.role)}
-                            </span>
-                          )}
-                          {ch.faction && (
-                            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                              {ch.faction}
-                            </span>
-                          )}
-                          {ch.power_level && (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700">
-                              {ch.power_level}
-                            </span>
-                          )}
-                          {ch.location && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-slate-600">
-                              <MapPin className="w-3 h-3 text-slate-400" />
-                              {ch.location}
-                            </span>
-                          )}
-                        </div>
+                        {Array.isArray(ch.aliases) && ch.aliases.length > 0 && (
+                          <div className="mt-2 text-[11px] text-[var(--lb-ink-soft)]">
+                            别称：{ch.aliases.join("、")}
+                          </div>
+                        )}
 
-                        <div className="space-y-2 text-xs">
-                          {ch.motivation && (
-                            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                              <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">
-                                核心动机与执念
-                              </div>
-                              <div className="text-slate-700 leading-relaxed">{ch.motivation}</div>
+                        {/* Clean Borderless Hairline Rows (Zero Inner Box Clutter) */}
+                        <div className="mt-3.5 divide-y divide-[var(--lb-border)] border-t border-[var(--lb-border)] text-xs">
+                          {ch.location && (
+                            <div className="flex items-baseline gap-3 py-2">
+                              <span className="w-11 shrink-0 text-[11px] text-[var(--lb-ink-soft)]">位置</span>
+                              <span className="text-[var(--lb-ink-muted)]">{ch.location}</span>
                             </div>
                           )}
-                          {(ch.personality || ch.voice_style) && (
-                            <div className="text-slate-600 leading-relaxed">
-                              <span className="font-medium text-slate-800">性格/言辞：</span>
-                              {[ch.personality, ch.voice_style].filter(Boolean).join(" · ")}
+                          {ch.motivation && (
+                            <div className="flex items-baseline gap-3 py-2">
+                              <span className="w-11 shrink-0 text-[11px] text-[var(--lb-ink-soft)]">动机</span>
+                              <span className="text-[var(--lb-ink)] leading-relaxed">{ch.motivation}</span>
+                            </div>
+                          )}
+                          {traitLine && (
+                            <div className="flex items-baseline gap-3 py-2">
+                              <span className="w-11 shrink-0 text-[11px] text-[var(--lb-ink-soft)]">言辞</span>
+                              <span className="text-[var(--lb-ink-muted)] leading-relaxed">{traitLine}</span>
                             </div>
                           )}
                           {ch.knowledge && (
-                            <div className="p-2.5 rounded-xl bg-indigo-50/50 border border-indigo-100 text-slate-700 leading-relaxed">
-                              <span className="text-[10px] font-semibold text-indigo-600 block mb-0.5">
-                                当前信息边界（已知情报）
-                              </span>
-                              {ch.knowledge}
+                            <div className="py-2.5">
+                              <div className="border-l-2 border-[var(--lb-ai)] pl-2.5">
+                                <span className="text-[10px] font-semibold tracking-wider text-[var(--lb-ai-ink)] uppercase">
+                                  已知情报边界
+                                </span>
+                                <p className="mt-0.5 text-[var(--lb-ink-muted)] leading-relaxed">
+                                  {ch.knowledge}
+                                </p>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -919,63 +894,12 @@ export function BiblePage({ project }: { project: Project | null }) {
                   );
                 })}
               </div>
-            ) : subViews.characters === "kanban" ? (
-              <div className="flex gap-4 overflow-x-auto pb-3">
-                {factionGroups.map(([faction, list]) => (
-                  <div
-                    key={faction}
-                    className="w-80 shrink-0 bg-slate-100/80 border border-slate-200 rounded-2xl p-3 flex flex-col gap-2.5"
-                  >
-                    <div className="flex items-center justify-between px-1 py-0.5">
-                      <span className="text-xs font-bold text-slate-800">{faction}</span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-white text-slate-500 border border-slate-200 sf-tabular">
-                        {list.length} 人
-                      </span>
-                    </div>
-                    <div className="space-y-2.5">
-                      {list.map((ch) => {
-                        const st = charStatusMeta(ch.status);
-                        return (
-                          <div
-                            key={ch.id}
-                            onClick={() => openEditModal(ch)}
-                            className="bg-white border border-slate-200 rounded-xl p-3 shadow-xs hover:border-indigo-300 cursor-pointer transition space-y-2"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`w-7 h-7 rounded-lg bg-gradient-to-br ${avatarGradient(
-                                    ch.name,
-                                  )} text-white text-xs font-bold flex items-center justify-center`}
-                                >
-                                  {ch.name.slice(0, 1)}
-                                </span>
-                                <div>
-                                  <div className="text-xs font-semibold text-slate-900">{ch.name}</div>
-                                  <div className="text-[10px] text-slate-400">{charRoleLabel(ch.role)}</div>
-                                </div>
-                              </div>
-                              <span className={`text-[10px] px-1.5 py-0.5 rounded-full border ${st.pill}`}>
-                                {st.label}
-                              </span>
-                            </div>
-                            {ch.power_level && (
-                              <div className="text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md inline-block">
-                                {ch.power_level}
-                              </div>
-                            )}
-                            {ch.motivation && (
-                              <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                                {ch.motivation}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
+            ) : subViews.characters === "faction" ? (
+              <FactionOrgTree
+                projectTitle={projectTitle}
+                characters={filteredChars}
+                onSelectCharacter={(ch) => openEditModal(ch)}
+              />
             ) : (
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
                 <table className="w-full text-left text-xs">

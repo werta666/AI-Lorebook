@@ -39,6 +39,11 @@ type CompletionResult struct {
 	Usage   Usage
 }
 
+type StreamCallbacks struct {
+	OnDelta    func(string) error
+	OnThinking func(string) error
+}
+
 type Client struct {
 	httpClient *http.Client
 }
@@ -63,11 +68,15 @@ func (c *Client) Complete(ctx context.Context, p model.LLMProvider, req Completi
 }
 
 func (c *Client) Stream(ctx context.Context, p model.LLMProvider, req CompletionRequest, onDelta func(string) error) (CompletionResult, error) {
+	return c.StreamWithCallbacks(ctx, p, req, StreamCallbacks{OnDelta: onDelta})
+}
+
+func (c *Client) StreamWithCallbacks(ctx context.Context, p model.LLMProvider, req CompletionRequest, cb StreamCallbacks) (CompletionResult, error) {
 	switch p.APIFormat {
 	case "anthropic_messages":
-		return c.streamAnthropic(ctx, p, req, onDelta)
+		return c.streamAnthropic(ctx, p, req, cb.OnDelta)
 	default:
-		return c.streamOpenAI(ctx, p, req, onDelta)
+		return c.streamOpenAI(ctx, p, req, cb)
 	}
 }
 
@@ -82,7 +91,7 @@ func (c *Client) TestConnection(ctx context.Context, p model.LLMProvider, modelN
 		Model:       modelName,
 		Messages:    []Message{{Role: "user", Content: "Reply with OK."}},
 		Temperature: 0,
-		MaxTokens:   128,
+		MaxTokens:   512,
 	})
 	if err != nil {
 		return "", err
@@ -158,6 +167,15 @@ func (c *Client) openAIEndpoint(base string) string {
 }
 
 func (c *Client) completeOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest) (CompletionResult, error) {
+	res, statusCode, err := c.doCompleteOpenAI(ctx, p, req, req.JSONMode)
+	if err != nil && req.JSONMode && statusCode == http.StatusBadRequest {
+		// Some OpenAI-compatible gateways reject response_format: json_object; retry without it.
+		res, _, err = c.doCompleteOpenAI(ctx, p, req, false)
+	}
+	return res, err
+}
+
+func (c *Client) doCompleteOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest, useJSONFormat bool) (CompletionResult, int, error) {
 	payload := map[string]any{
 		"model":       req.Model,
 		"messages":    buildOpenAIMessages(req),
@@ -165,17 +183,17 @@ func (c *Client) completeOpenAI(ctx context.Context, p model.LLMProvider, req Co
 		"max_tokens":  req.MaxTokens,
 		"stream":      false,
 	}
-	if req.JSONMode {
+	if useJSONFormat {
 		payload["response_format"] = map[string]string{"type": "json_object"}
 	}
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return CompletionResult{}, err
+		return CompletionResult{}, 0, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.openAIEndpoint(p.BaseURL), bytes.NewReader(body))
 	if err != nil {
-		return CompletionResult{}, err
+		return CompletionResult{}, 0, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if p.APIKey != "" {
@@ -184,21 +202,22 @@ func (c *Client) completeOpenAI(ctx context.Context, p model.LLMProvider, req Co
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return CompletionResult{}, err
+		return CompletionResult{}, 0, err
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return CompletionResult{}, err
+		return CompletionResult{}, resp.StatusCode, err
 	}
 	if resp.StatusCode >= 400 {
-		return CompletionResult{}, fmt.Errorf("openai http %d: %s", resp.StatusCode, truncateErr(raw))
+		return CompletionResult{}, resp.StatusCode, fmt.Errorf("openai http %d: %s", resp.StatusCode, truncateErr(raw))
 	}
 
 	var parsed struct {
 		Choices []struct {
-			Message struct {
+			FinishReason string `json:"finish_reason"`
+			Message      struct {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
@@ -208,21 +227,25 @@ func (c *Client) completeOpenAI(ctx context.Context, p model.LLMProvider, req Co
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return CompletionResult{}, fmt.Errorf("decode openai response: %w", err)
+		return CompletionResult{}, resp.StatusCode, fmt.Errorf("decode openai response: %w", err)
 	}
 	if len(parsed.Choices) == 0 {
-		return CompletionResult{}, errors.New("openai returned empty choices")
+		return CompletionResult{}, resp.StatusCode, errors.New("openai returned empty choices")
+	}
+	content := parsed.Choices[0].Message.Content
+	if parsed.Choices[0].FinishReason == "length" && (req.JSONMode || strings.TrimSpace(content) == "") {
+		return CompletionResult{}, resp.StatusCode, fmt.Errorf("模型输出达到 max_tokens(%d) 上限被截断，请提高该角色的 max_tokens 配额", req.MaxTokens)
 	}
 	return CompletionResult{
-		Content: parsed.Choices[0].Message.Content,
+		Content: content,
 		Usage: Usage{
 			PromptTokens:     parsed.Usage.PromptTokens,
 			CompletionTokens: parsed.Usage.CompletionTokens,
 		},
-	}, nil
+	}, resp.StatusCode, nil
 }
 
-func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest, onDelta func(string) error) (CompletionResult, error) {
+func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest, cb StreamCallbacks) (CompletionResult, error) {
 	payload := map[string]any{
 		"model":          req.Model,
 		"messages":       buildOpenAIMessages(req),
@@ -271,7 +294,9 @@ func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req Comp
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content string `json:"content"`
+					Content          string `json:"content"`
+					Reasoning        string `json:"reasoning"`
+					ReasoningContent string `json:"reasoning_content"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *struct {
@@ -286,11 +311,24 @@ func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req Comp
 			usage.PromptTokens = chunk.Usage.PromptTokens
 			usage.CompletionTokens = chunk.Usage.CompletionTokens
 		}
-		if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
-			delta := chunk.Choices[0].Delta.Content
-			full.WriteString(delta)
-			if err := onDelta(delta); err != nil {
-				return CompletionResult{Content: full.String(), Usage: usage}, err
+		if len(chunk.Choices) > 0 {
+			d := chunk.Choices[0].Delta
+			think := d.Reasoning
+			if think == "" {
+				think = d.ReasoningContent
+			}
+			if think != "" && cb.OnThinking != nil {
+				if err := cb.OnThinking(think); err != nil {
+					return CompletionResult{Content: full.String(), Usage: usage}, err
+				}
+			}
+			if d.Content != "" {
+				full.WriteString(d.Content)
+				if cb.OnDelta != nil {
+					if err := cb.OnDelta(d.Content); err != nil {
+						return CompletionResult{Content: full.String(), Usage: usage}, err
+					}
+				}
 			}
 		}
 	}

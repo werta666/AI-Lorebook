@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpenCheck,
+  Brain,
   Check,
   CheckCircle2,
   ClipboardList,
   Compass,
   Eye,
   Feather,
+  GitCompare,
   History,
   Maximize2,
   Minimize2,
@@ -16,7 +18,10 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Square,
+  Wand2,
   Wrench,
+  Zap,
 } from "lucide-react";
 import { api, postSSE } from "../api/client";
 import type {
@@ -31,18 +36,23 @@ import type {
   StateDiff,
 } from "../api/types";
 import { useAppStore } from "../store/useAppStore";
+import { AutopilotModal } from "../components/AutopilotModal";
 import { EmptyState } from "../components/EmptyState";
 import { Modal } from "../components/Modal";
+import { TextDiffModal } from "../components/TextDiffModal";
+import { scanDeslop } from "../utils/deslop";
+import { runHardGuard } from "../utils/hardGuard";
 
 type RightTab = "plan" | "audit" | "revise" | "settle";
-type PaperTheme = "daylight" | "paper" | "sage" | "midnight";
+type PaperTheme = "auto" | "daylight" | "paper" | "sage" | "midnight";
 type FontSizeKey = "sm" | "md" | "lg";
 
 const PAPER_THEMES: { key: PaperTheme; label: string; dot: string; cls: string }[] = [
-  { key: "daylight", label: "昼白", dot: "bg-white border-slate-300", cls: "sf-theme-daylight" },
-  { key: "paper", label: "象牙", dot: "bg-[#F9F6EC] border-[#D8CEB8]", cls: "sf-theme-paper" },
-  { key: "sage", label: "竹青", dot: "bg-[#DCEADF] border-[#9BB8A2]", cls: "sf-theme-sage" },
-  { key: "midnight", label: "墨夜", dot: "bg-[#111318] border-slate-700", cls: "sf-theme-midnight" },
+  { key: "auto", label: "随全局主题", dot: "bg-gradient-to-br from-[#181B20] to-[#C9A66B] border-slate-500", cls: "sf-theme-auto" },
+  { key: "daylight", label: "暖白", dot: "bg-[#f7f5f0] border-[#cfc7b8]", cls: "sf-theme-daylight" },
+  { key: "paper", label: "象牙", dot: "bg-[#f3ecdc] border-[#d2c5aa]", cls: "sf-theme-paper" },
+  { key: "sage", label: "竹青", dot: "bg-[#e4ede6] border-[#adc4b4]", cls: "sf-theme-sage" },
+  { key: "midnight", label: "墨夜", dot: "bg-[#16181d] border-slate-600", cls: "sf-theme-midnight" },
 ];
 
 const FONT_SIZE_CLS: Record<FontSizeKey, string> = {
@@ -110,7 +120,7 @@ export function StudioPage({ project }: { project: Project | null }) {
   const [allHooks, setAllHooks] = useState<PlotHook[]>([]);
 
   const [paperTheme, setPaperTheme] = useState<PaperTheme>(
-    () => (localStorage.getItem("sf_paper_theme") as PaperTheme) || "daylight",
+    () => (localStorage.getItem("sf_paper_theme") as PaperTheme) || "auto",
   );
   const [fontSize, setFontSize] = useState<FontSizeKey>(
     () => (localStorage.getItem("sf_font_size") as FontSizeKey) || "md",
@@ -126,7 +136,24 @@ export function StudioPage({ project }: { project: Project | null }) {
 
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
-  const [streamingRole, setStreamingRole] = useState<"writer" | "reviser" | null>(null);
+  const [streamingRole, setStreamingRole] = useState<"writer" | "reviser" | "inline" | null>(null);
+  const [thinkingText, setThinkingText] = useState("");
+  const [showThinking, setShowThinking] = useState(false);
+
+  const draftAreaRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const prevDraftRef = useRef<string>("");
+
+  const [selectionInfo, setSelectionInfo] = useState<{ start: number; end: number; text: string } | null>(null);
+  const [deslopOpen, setDeslopOpen] = useState(false);
+  const [diffModal, setDiffModal] = useState<{ open: boolean; before: string; after: string; beforeLabel: string; afterLabel: string }>({
+    open: false,
+    before: "",
+    after: "",
+    beforeLabel: "修订前",
+    afterLabel: "修订后",
+  });
+  const [lastRevisionPair, setLastRevisionPair] = useState<{ before: string; after: string } | null>(null);
 
   const [selectedFindings, setSelectedFindings] = useState<string[]>([]);
   const [reviseMode, setReviseMode] = useState<"spot_fix" | "polish" | "rewrite">("spot_fix");
@@ -140,6 +167,8 @@ export function StudioPage({ project }: { project: Project | null }) {
 
   const [revisionsOpen, setRevisionsOpen] = useState(false);
   const [revisions, setRevisions] = useState<ChapterRevision[]>([]);
+  const [autopilotOpen, setAutopilotOpen] = useState(false);
+  const saveFnRef = useRef<(() => void) | null>(null);
 
   const applyTheme = (t: PaperTheme) => {
     setPaperTheme(t);
@@ -209,10 +238,40 @@ export function StudioPage({ project }: { project: Project | null }) {
     void loadAll();
   }, [project?.id]);
 
-  const activeWordCount = useMemo(() => {
-    const text = viewMode === "canon" ? chapter?.canon_content ?? "" : draftText;
-    return text.replace(/\s+/g, "").length;
-  }, [draftText, viewMode, chapter?.canon_content]);
+  const activeText = viewMode === "canon" ? chapter?.canon_content ?? "" : draftText;
+  const activeWordCount = useMemo(() => activeText.replace(/\s+/g, "").length, [activeText]);
+  const deslopReport = useMemo(() => scanDeslop(activeText), [activeText]);
+  const hardGuardIssues = useMemo(
+    () =>
+      runHardGuard({
+        text: activeText,
+        chapterNumber: chapter?.chapter_number ?? 1,
+        targetWords: project?.target_words ?? 3000,
+        characters: allChars,
+        items: allItems,
+        hooks: allHooks,
+      }),
+    [activeText, chapter?.chapter_number, project?.target_words, allChars, allItems, allHooks],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveFnRef.current?.();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Auto-grow draft textarea cleanly so text never overflows paper sheet or triggers double scrollbars
+  useEffect(() => {
+    const el = draftAreaRef.current;
+    if (!el || viewMode !== "draft") return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(520, el.scrollHeight + 12)}px`;
+  }, [draftText, fontSize, viewMode, showLeft, showRight]);
 
   const targetWords = project?.target_words || 3000;
   const progressPct = Math.min(100, Math.round((activeWordCount / targetWords) * 100));
@@ -325,18 +384,33 @@ export function StudioPage({ project }: { project: Project | null }) {
     }
   };
 
+  const stopStreaming = () => {
+    abortRef.current?.abort();
+  };
+
   const runWriteSSE = async () => {
     if (memoDirty) await persistChapterFields({ memo: memoText });
+    const backup = draftText;
+    prevDraftRef.current = backup;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
     setViewMode("draft");
     setBusy(true);
     setStreamingRole("writer");
-    setDraftText("");
+    setThinkingText("");
+    setShowThinking(false);
     let acc = "";
+    let startedDelta = false;
     await postSSE(
       `/api/chapters/${chapter.id}/ai/write`,
       { instruction, search_query: searchQ },
       {
+        onThinking: (t) => setThinkingText((prev) => prev + t),
         onDelta: (t) => {
+          if (!startedDelta) {
+            startedDelta = true;
+          }
           acc += t;
           setDraftText(acc);
         },
@@ -344,14 +418,21 @@ export function StudioPage({ project }: { project: Project | null }) {
           syncFromChapter(ch);
           setBusy(false);
           setStreamingRole(null);
+          setThinkingText("");
+          abortRef.current = null;
           notify("本章初稿生成完成，建议进入「审稿」核对一致性", "success");
         },
         onError: (msg) => {
+          if (!startedDelta) {
+            setDraftText(prevDraftRef.current);
+          }
           setBusy(false);
           setStreamingRole(null);
-          notify(msg, "error");
+          abortRef.current = null;
+          notify(msg, msg === "已停止生成" ? "info" : "error");
         },
       },
+      ctrl.signal,
     );
   };
 
@@ -373,11 +454,18 @@ export function StudioPage({ project }: { project: Project | null }) {
 
   const runReviseSSE = async () => {
     await persistChapterFields({});
+    const backup = draftText;
+    prevDraftRef.current = backup;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
     setViewMode("draft");
     setBusy(true);
     setStreamingRole("reviser");
-    setDraftText("");
+    setThinkingText("");
+    setShowThinking(false);
     let acc = "";
+    let startedDelta = false;
     await postSSE(
       `/api/chapters/${chapter.id}/ai/revise`,
       {
@@ -387,22 +475,79 @@ export function StudioPage({ project }: { project: Project | null }) {
         search_query: searchQ,
       },
       {
+        onThinking: (t) => setThinkingText((prev) => prev + t),
         onDelta: (t) => {
+          if (!startedDelta) {
+            startedDelta = true;
+          }
           acc += t;
           setDraftText(acc);
         },
         onDone: (ch) => {
           syncFromChapter(ch);
+          setLastRevisionPair({ before: backup, after: ch.draft_content });
           setBusy(false);
           setStreamingRole(null);
-          notify("修订完成，上一版已存入历史版本", "success");
+          setThinkingText("");
+          abortRef.current = null;
+          notify("修订完成，可点击「对比 Diff」查看改写前后差异", "success");
         },
         onError: (msg) => {
+          if (!startedDelta) {
+            setDraftText(prevDraftRef.current);
+          }
           setBusy(false);
           setStreamingRole(null);
-          notify(msg, "error");
+          abortRef.current = null;
+          notify(msg, msg === "已停止生成" ? "info" : "error");
         },
       },
+      ctrl.signal,
+    );
+  };
+
+  const runInlineRevise = async (action: "deslop" | "expand" | "tighten") => {
+    if (!selectionInfo || selectionInfo.text.trim().length < 8) return;
+    const { start, end, text } = selectionInfo;
+    const backup = draftText;
+    prevDraftRef.current = backup;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    setBusy(true);
+    setStreamingRole("inline");
+    setThinkingText("");
+    let acc = "";
+    await postSSE<{ text: string }>(
+      `/api/chapters/${chapter.id}/ai/inline`,
+      { selected_text: text, action, instruction: "" },
+      {
+        onThinking: (t) => setThinkingText((prev) => prev + t),
+        onDelta: (t) => {
+          acc += t;
+          setDraftText(backup.slice(0, start) + acc + backup.slice(end));
+        },
+        onDone: (res) => {
+          const finalSpan = res?.text || acc;
+          const nextDraft = backup.slice(0, start) + finalSpan + backup.slice(end);
+          setDraftText(nextDraft);
+          setLastRevisionPair({ before: backup, after: nextDraft });
+          setSelectionInfo(null);
+          setBusy(false);
+          setStreamingRole(null);
+          setThinkingText("");
+          abortRef.current = null;
+          notify("选段精修完成，可按需保存或对比 Diff", "success");
+        },
+        onError: (msg) => {
+          setDraftText(backup);
+          setBusy(false);
+          setStreamingRole(null);
+          abortRef.current = null;
+          notify(msg, msg === "已停止生成" ? "info" : "error");
+        },
+      },
+      ctrl.signal,
     );
   };
 
@@ -474,6 +619,10 @@ export function StudioPage({ project }: { project: Project | null }) {
     const list = await api.listRevisions(chapter.id);
     setRevisions(list);
     setRevisionsOpen(true);
+  };
+
+  saveFnRef.current = () => {
+    void persistChapterFields({}, "草稿已保存 (Ctrl+S)");
   };
 
   const themeObj = PAPER_THEMES.find((t) => t.key === paperTheme) ?? PAPER_THEMES[0];
@@ -621,21 +770,41 @@ export function StudioPage({ project }: { project: Project | null }) {
 
           <button
             type="button"
+            onClick={() => setAutopilotOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            title="无人值守批量连写队列"
+          >
+            <Zap className="h-3.5 w-3.5 text-[var(--lb-ai)]" /> 批量连写
+          </button>
+
+          <button
+            type="button"
             onClick={() => void persistChapterFields({}, "草稿已保存")}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <Save className="h-3.5 w-3.5" /> 保存
           </button>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void runWriteSSE()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:opacity-50"
-          >
-            <Feather className="h-3.5 w-3.5" />
-            <span>{streamingRole === "writer" ? "正在落笔..." : "流式写作"}</span>
-          </button>
+          {streamingRole ? (
+            <button
+              type="button"
+              onClick={stopStreaming}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-rose-700"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              <span>停止生成</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void runWriteSSE()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:opacity-50"
+            >
+              <Feather className="h-3.5 w-3.5" />
+              <span>流式写作</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -764,7 +933,10 @@ export function StudioPage({ project }: { project: Project | null }) {
                   className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
                 >
                   <Eye className="h-3.5 w-3.5 text-indigo-600" />
-                  <span>投喂 AI 上下文 ({ctxPreview?.char_count ?? 0} 字)</span>
+                  <span>
+                    精准上下文 ({ctxPreview?.char_count ?? 0} 字
+                    {ctxPreview?.estimated_tokens ? ` · ~${ctxPreview.estimated_tokens}t` : ""})
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -774,6 +946,19 @@ export function StudioPage({ project }: { project: Project | null }) {
                   刷新
                 </button>
               </div>
+              {ctxPreview?.auto_triggered && ctxPreview.auto_triggered.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {ctxPreview.auto_triggered.slice(0, 6).map((hit) => (
+                    <span
+                      key={`${hit.type}-${hit.id}`}
+                      title={`由关键词「${hit.matched_by}」自动精准注入`}
+                      className="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700"
+                    >
+                      自动:{hit.label}
+                    </span>
+                  ))}
+                </div>
+              )}
               {ctxExpanded && (
                 <pre className="mt-2.5 flex-1 overflow-auto whitespace-pre-wrap rounded-xl border border-slate-200/80 bg-white p-2.5 text-[11px] leading-relaxed text-slate-600">
                   {ctxPreview?.user_context || "加载中..."}
@@ -783,23 +968,67 @@ export function StudioPage({ project }: { project: Project | null }) {
           </aside>
         )}
 
-        {/* Center Immersive Writing Sheet on Dot Canvas */}
-        <section className="lb-dot-canvas flex min-w-0 flex-1 flex-col items-center overflow-y-auto px-4 py-6 md:px-10">
+        {/* Center Immersive Writing Sheet on Dot Canvas (block scroll prevents card clipping) */}
+        <section className="lb-dot-canvas min-w-0 flex-1 overflow-y-auto px-4 py-8 md:px-10">
           <div
-            className={`flex min-h-full w-full max-w-[740px] flex-col rounded-2xl border px-8 py-9 shadow-[0_12px_36px_rgba(15,23,42,0.06),0_1px_3px_rgba(15,23,42,0.04)] transition-colors duration-200 md:px-14 md:py-12 ${themeObj.cls}`}
+            className={`sf-paper-sheet mx-auto flex h-auto min-h-[calc(100%-0.5rem)] w-full max-w-[760px] flex-col rounded-2xl border px-8 py-9 shadow-[0_14px_40px_rgba(0,0,0,0.18)] transition-colors duration-200 md:px-14 md:py-12 ${themeObj.cls}`}
           >
-            <div className={`border-b pb-5 ${isDarkPaper ? "border-white/10" : "border-slate-200/80"}`}>
-              <div className="flex items-center justify-between text-xs opacity-60">
+            <div className={`border-b pb-5 ${isDarkPaper || paperTheme === "auto" ? "border-white/10" : "border-black/10"}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-65">
                 <span className="sf-tabular tracking-wide">
                   {project.title} · 第 {chapter.chapter_number} 章
                 </span>
-                {streamingRole && (
-                  <span className="inline-flex items-center gap-1.5 font-medium text-indigo-600">
-                    <span className="sf-pulse-ink h-2 w-2 rounded-full bg-indigo-600" />
-                    {streamingRole === "writer" ? "AI 正在落笔..." : "AI 正在精修..."}
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {lastRevisionPair && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDiffModal({
+                          open: true,
+                          before: lastRevisionPair.before,
+                          after: lastRevisionPair.after,
+                          beforeLabel: "修订前",
+                          afterLabel: "修订后",
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-400 hover:bg-indigo-500/20"
+                    >
+                      <GitCompare className="h-3 w-3" /> 对比修订 Diff
+                    </button>
+                  )}
+                  {streamingRole && (
+                    <span className="inline-flex items-center gap-1.5 font-medium text-indigo-400">
+                      <span className="sf-pulse-ink h-2 w-2 rounded-full bg-indigo-400" />
+                      {streamingRole === "writer"
+                        ? "AI 正在落笔..."
+                        : streamingRole === "inline"
+                          ? "选段精修中..."
+                          : "AI 正在精修..."}
+                    </span>
+                  )}
+                </div>
               </div>
+
+              {thinkingText && (
+                <div className="mt-2.5 rounded-xl border border-indigo-400/25 bg-indigo-500/10 px-3 py-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setShowThinking((v) => !v)}
+                    className="flex w-full items-center justify-between font-medium text-indigo-400"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Brain className="h-3.5 w-3.5" />
+                      AI 正在推演构思（已思考 {thinkingText.length} 字）
+                    </span>
+                    <span>{showThinking ? "收起" : "展开过程"}</span>
+                  </button>
+                  {showThinking && (
+                    <pre className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed opacity-80">
+                      {thinkingText}
+                    </pre>
+                  )}
+                </div>
+              )}
 
               <input
                 value={titleText}
@@ -811,16 +1040,57 @@ export function StudioPage({ project }: { project: Project | null }) {
                 className="sf-serif mt-2 w-full bg-transparent text-2xl font-bold tracking-tight focus:outline-none md:text-[26px]"
               />
 
-              <input
+              <textarea
+                rows={2}
                 value={outlineText}
                 onChange={(e) => setOutlineText(e.target.value)}
                 onBlur={() => {
                   if (outlineText !== chapter.outline) void persistChapterFields({});
                 }}
                 placeholder="一句话章纲：写明本章核心冲突与转折..."
-                className="mt-2 w-full bg-transparent text-xs opacity-70 focus:opacity-100 focus:outline-none"
+                className="mt-2 w-full resize-none bg-transparent text-xs leading-relaxed opacity-75 focus:opacity-100 focus:outline-none"
               />
             </div>
+
+            {/* Inline Selection Floating Mini-Toolbar */}
+            {viewMode === "draft" && selectionInfo && selectionInfo.text.trim().length >= 8 && !busy && (
+              <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-400/35 bg-indigo-500/12 px-3 py-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium text-indigo-300">
+                  <Wand2 className="h-3.5 w-3.5" />
+                  已选中 {selectionInfo.text.trim().length} 字：
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void runInlineRevise("deslop")}
+                    className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700"
+                  >
+                    去AI味润色
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runInlineRevise("expand")}
+                    className="rounded-lg border border-slate-500/40 px-2.5 py-1 text-[11px] font-medium hover:bg-white/10"
+                  >
+                    扩写感官细节
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runInlineRevise("tighten")}
+                    className="rounded-lg border border-slate-500/40 px-2.5 py-1 text-[11px] font-medium hover:bg-white/10"
+                  >
+                    压低节奏
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectionInfo(null)}
+                    className="px-1.5 text-[11px] opacity-60 hover:opacity-100"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            )}
 
             {viewMode === "canon" ? (
               <div className={`sf-serif flex-1 whitespace-pre-wrap py-7 ${FONT_SIZE_CLS[fontSize]}`}>
@@ -828,30 +1098,83 @@ export function StudioPage({ project }: { project: Project | null }) {
               </div>
             ) : (
               <textarea
+                ref={draftAreaRef}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
+                onSelect={() => {
+                  const el = draftAreaRef.current;
+                  if (!el) return;
+                  const s = el.selectionStart;
+                  const end = el.selectionEnd;
+                  if (end > s) {
+                    setSelectionInfo({ start: s, end, text: el.value.slice(s, end) });
+                  } else {
+                    setSelectionInfo(null);
+                  }
+                }}
                 placeholder="在此落笔，或点击右上角「流式写作」让 AI 依据设定圣经生成正文..."
-                className={`sf-serif min-h-[520px] w-full flex-1 resize-none bg-transparent py-7 focus:outline-none ${FONT_SIZE_CLS[fontSize]}`}
+                className={`sf-serif min-h-[520px] w-full flex-1 resize-none overflow-hidden bg-transparent py-7 focus:outline-none ${FONT_SIZE_CLS[fontSize]}`}
               />
             )}
 
             <div
-              className={`flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs opacity-75 ${
-                isDarkPaper ? "border-white/10" : "border-slate-200/80"
+              className={`space-y-2 border-t pt-4 text-xs opacity-80 ${
+                isDarkPaper || paperTheme === "auto" ? "border-white/10" : "border-black/10"
               }`}
             >
-              <div className="sf-tabular flex items-center gap-3">
-                <span>{activeWordCount} 字</span>
-                <span>·</span>
-                <span>约 {Math.max(1, Math.round(activeWordCount / 450))} 分钟阅读</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="sf-tabular flex flex-wrap items-center gap-3">
+                  <span>{activeWordCount} 字</span>
+                  <span>·</span>
+                  <span>约 {Math.max(1, Math.round(activeWordCount / 450))} 分钟阅读</span>
+                  <span>·</span>
+                  <button
+                    type="button"
+                    onClick={() => setDeslopOpen((v) => !v)}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                      deslopReport.totalHits === 0
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
+                    }`}
+                  >
+                    去AI味体检：{deslopReport.totalHits} 处（{deslopReport.densityPer1k}/千字）
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void openRevisions()}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-white/10"
+                >
+                  <History className="h-3.5 w-3.5" /> 历史版本与回滚
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => void openRevisions()}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-black/5"
-              >
-                <History className="h-3.5 w-3.5" /> 历史版本与回滚
-              </button>
+
+              {deslopOpen && deslopReport.items.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium text-amber-300">高频 AI 腔词命中：</span>
+                    {deslopReport.items.slice(0, 8).map((it) => (
+                      <span key={it.phrase} className="rounded bg-black/20 px-1.5 py-0.5">
+                        「{it.phrase}」×{it.count}
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const list = deslopReport.items.slice(0, 6).map((i) => i.phrase).join("、");
+                      setReviseMode("polish");
+                      setReviseInstruction(`请重点消除以下机械 AI 腔表达，替换为克制的动作与感官白描：${list}`);
+                      setRightTab("revise");
+                      setShowRight(true);
+                      setDeslopOpen(false);
+                    }}
+                    className="rounded-lg bg-amber-500/25 px-2.5 py-1 font-medium text-amber-200 hover:bg-amber-500/40"
+                  >
+                    送修订师精准消除 →
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -934,6 +1257,48 @@ export function StudioPage({ project }: { project: Project | null }) {
 
               {rightTab === "audit" && (
                 <>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-900">0-Token 静态硬规则门禁</span>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                          hardGuardIssues.some((i) => i.severity === "blocking")
+                            ? "bg-rose-100 text-rose-700"
+                            : hardGuardIssues.length > 0
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-emerald-100 text-emerald-700"
+                        }`}
+                      >
+                        {hardGuardIssues.length === 0 ? "全部通过" : `${hardGuardIssues.length} 项提示`}
+                      </span>
+                    </div>
+                    {hardGuardIssues.length === 0 ? (
+                      <p className="text-[11px] text-slate-500">
+                        已核验已故角色、已耗物品、到期伏笔与套话密度，零冲突。
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {hardGuardIssues.map((iss) => (
+                          <div
+                            key={iss.id}
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                              iss.severity === "blocking"
+                                ? "border-rose-300 bg-rose-50 text-rose-800"
+                                : iss.severity === "warning"
+                                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                                  : "border-slate-200 bg-white text-slate-600"
+                            }`}
+                          >
+                            <p className="font-semibold">
+                              [{iss.category}] {iss.title}
+                            </p>
+                            <p className="mt-0.5 opacity-90">{iss.detail}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     disabled={busy}
@@ -1295,18 +1660,35 @@ export function StudioPage({ project }: { project: Project | null }) {
                   <span className="sf-tabular font-semibold text-slate-900">
                     {rev.kind} · {rev.word_count} 字 · {rev.note}
                   </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const updated = await api.restoreRevision(chapter.id, rev.id);
-                      syncFromChapter(updated);
-                      setRevisionsOpen(false);
-                      notify("已回滚到选定版本", "success");
-                    }}
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-800"
-                  >
-                    恢复此版本
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDiffModal({
+                          open: true,
+                          before: rev.content,
+                          after: draftText,
+                          beforeLabel: `历史 (${rev.kind})`,
+                          afterLabel: "当前草稿",
+                        })
+                      }
+                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      对比 Diff
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const updated = await api.restoreRevision(chapter.id, rev.id);
+                        syncFromChapter(updated);
+                        setRevisionsOpen(false);
+                        notify("已回滚到选定版本", "success");
+                      }}
+                      className="rounded-lg bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-800"
+                    >
+                      恢复此版本
+                    </button>
+                  </div>
                 </div>
                 <p className="mt-2 line-clamp-3 leading-relaxed text-slate-600">{rev.content}</p>
               </div>
@@ -1314,6 +1696,26 @@ export function StudioPage({ project }: { project: Project | null }) {
           )}
         </div>
       </Modal>
+      <TextDiffModal
+        open={diffModal.open}
+        onClose={() => setDiffModal((d) => ({ ...d, open: false }))}
+        beforeText={diffModal.before}
+        afterText={diffModal.after}
+        beforeLabel={diffModal.beforeLabel}
+        afterLabel={diffModal.afterLabel}
+        onRevert={() => {
+          setDraftText(diffModal.before);
+          notify("已撤回至对比版本，记得点击「保存」", "info");
+        }}
+      />
+      <AutopilotModal
+        open={autopilotOpen}
+        onClose={() => setAutopilotOpen(false)}
+        project={project}
+        chapters={chapters}
+        defaultVolumeId={chapter.volume_id}
+        onCompleted={loadAll}
+      />
     </div>
   );
 }

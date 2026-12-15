@@ -319,11 +319,21 @@ type UsageStats struct {
 	Recent                []TokenUsageRecord `json:"recent"`
 }
 
+type AutoTriggerHit struct {
+	Type      string `json:"type"`       // rule, character, item, skill, hook
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	MatchedBy string `json:"matched_by"` // keyword that triggered inclusion
+}
+
 type ContextPreview struct {
-	ChapterID    string `json:"chapter_id"`
-	SystemPrompt string `json:"system_prompt"`
-	UserContext  string `json:"user_context"`
-	CharCount    int    `json:"char_count"`
+	ChapterID       string           `json:"chapter_id"`
+	SystemPrompt    string           `json:"system_prompt"`
+	UserContext     string           `json:"user_context"`
+	CharCount       int              `json:"char_count"`
+	EstimatedTokens int              `json:"estimated_tokens"`
+	AutoTriggered   []AutoTriggerHit `json:"auto_triggered"`
+	CategoryCounts  map[string]int   `json:"category_counts"`
 }
 
 // --- Topology Graph & Relations ---
@@ -395,5 +405,36 @@ type WalkSession struct {
 	Harvest          *WalkHarvestResult `json:"harvest"`
 	CreatedAt        string             `json:"created_at"`
 	UpdatedAt        string             `json:"updated_at"`
+}
+
+// --- Style Cloner & Project Backup ---
+
+type StyleMetrics struct {
+	CharCount      int     `json:"char_count"`
+	ParagraphCount int     `json:"paragraph_count"`
+	AvgSentenceLen float64 `json:"avg_sentence_len"`
+	DialogueRatio  float64 `json:"dialogue_ratio"`
+	ShortParaRatio float64 `json:"short_para_ratio"`
+}
+
+type StyleCloneResult struct {
+	Tone                string       `json:"tone"`
+	StyleGuide          string       `json:"style_guide"`
+	Prohibitions        string       `json:"prohibitions"`
+	VoiceSummary        string       `json:"voice_summary"`
+	SignatureTechniques []string     `json:"signature_techniques"`
+	Metrics             StyleMetrics `json:"metrics"`
+}
+
+type ProjectBackup struct {
+	Project        Project         `json:"project"`
+	WorldRules     []WorldRule     `json:"world_rules"`
+	Characters     []Character     `json:"characters"`
+	Items          []Item          `json:"items"`
+	Skills         []Skill         `json:"skills"`
+	TimelineEvents []TimelineEvent `json:"timeline_events"`
+	PlotHooks      []PlotHook      `json:"plot_hooks"`
+	Volumes        []Volume        `json:"volumes"`
+	Chapters       []Chapter       `json:"chapters"`
 }
 

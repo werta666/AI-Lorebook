@@ -4,10 +4,12 @@ import type { Project } from "./api/types";
 import { useAppStore } from "./store/useAppStore";
 import { FloatingNav } from "./components/FloatingNav";
 import { BookRibbon } from "./components/BookRibbon";
+import { CommandPalette } from "./components/CommandPalette";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { BiblePage } from "./pages/BiblePage";
 import { TopologyPage } from "./pages/TopologyPage";
 import { OutlinePage } from "./pages/OutlinePage";
+import { LogicTreePage } from "./pages/LogicTreePage";
 import { WalkPage } from "./pages/WalkPage";
 import { StudioPage } from "./pages/StudioPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -15,6 +17,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 export default function App() {
   const { activeTab, currentProjectId, setProjectId, toast, clearToast } = useAppStore();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const reloadProjects = async () => {
     try {
@@ -35,13 +38,26 @@ export default function App() {
     void reloadProjects();
   }, []);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const currentProject = projects.find((p) => p.id === currentProjectId) ?? null;
-  const isFullBleed = activeTab === "studio" || activeTab === "topology" || activeTab === "walk";
+  const isFullBleed =
+    activeTab === "studio" || activeTab === "topology" || activeTab === "logic" || activeTab === "walk";
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-slate-900">
+    <div className="lb-ambient-shell min-h-screen bg-[var(--lb-bg)] text-[var(--lb-ink)] transition-colors duration-200">
       <FloatingNav projects={projects} />
-      <BookRibbon project={currentProject} />
+      <BookRibbon project={currentProject} onOpenPalette={() => setPaletteOpen(true)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} project={currentProject} />
 
       <main
         className={
@@ -56,6 +72,7 @@ export default function App() {
         {activeTab === "bible" && <BiblePage project={currentProject} />}
         {activeTab === "topology" && <TopologyPage project={currentProject} />}
         {activeTab === "outline" && <OutlinePage project={currentProject} />}
+        {activeTab === "logic" && <LogicTreePage project={currentProject} />}
         {activeTab === "walk" && <WalkPage project={currentProject} />}
         {activeTab === "studio" && <StudioPage project={currentProject} />}
         {activeTab === "settings" && <SettingsPage project={currentProject} />}

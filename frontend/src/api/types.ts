@@ -301,11 +301,21 @@ export interface UsageStats {
   }[];
 }
 
+export interface AutoTriggerHit {
+  type: string;
+  id: string;
+  label: string;
+  matched_by: string;
+}
+
 export interface ContextPreview {
   chapter_id: string;
   system_prompt: string;
   user_context: string;
   char_count: number;
+  estimated_tokens?: number;
+  auto_triggered?: AutoTriggerHit[];
+  category_counts?: Record<string, number>;
 }
 
 export type EntityType = "character" | "item" | "skill" | "hook" | "timeline";
@@ -377,5 +387,65 @@ export interface WalkSession {
   harvest: WalkHarvestResult | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface StyleMetrics {
+  char_count: number;
+  paragraph_count: number;
+  avg_sentence_len: number;
+  dialogue_ratio: number;
+  short_para_ratio: number;
+}
+
+export interface StyleCloneResult {
+  tone: string;
+  style_guide: string;
+  prohibitions: string;
+  voice_summary: string;
+  signature_techniques: string[];
+  metrics: StyleMetrics;
+}
+
+export interface ManuscriptImportResult {
+  imported: number;
+  chapters: Chapter[];
+}
+
+export type AutopilotStage = "plan" | "write" | "audit" | "revise" | "settle";
+
+export interface AutopilotStepEvent {
+  chapter_id: string;
+  chapter_number: number;
+  title: string;
+  stage: AutopilotStage;
+  index: number;
+  total: number;
+}
+
+export interface AutopilotChapterDoneEvent {
+  chapter_id: string;
+  chapter_number: number;
+  title: string;
+  word_count: number;
+  status: string;
+  warning_count: number;
+  committed: boolean;
+}
+
+export interface AutopilotPausedEvent {
+  chapter_id: string;
+  chapter_number: number;
+  title: string;
+  blocking_count: number;
+  findings: AuditFinding[];
+  reason: string;
+}
+
+export interface AutopilotDoneEvent {
+  total: number;
+  completed: number;
+  paused: boolean;
+  paused_chapter_id?: string;
+  pause_reason?: string;
 }
 

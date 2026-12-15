@@ -107,6 +107,7 @@ var catalog = []RoleSpec{
 - 严格区分客观逻辑矛盾（severity="blocking"）与可商榷的优化建议（"warning" / "note"）。
 - 准确标记修复范围 scope："local"（局部段落句式可修）或 "structural"（因果/时间线/视角/缺场需要结构性重构）。
 - 若本章无明显缺陷，findings 返回空数组 [] 是完全合法的。
+- 简明输出：只保留最关键问题（最多 5 条），每条 reason/suggestion 控制在 40 字内，无明显冲突时直接返回空 findings，避免冗长重复推演。
 
 ## 输出严格 JSON
 {

@@ -62,12 +62,12 @@ interface TypeStyle {
 const TYPE_META: Record<EntityType, TypeStyle> = {
   character: {
     label: "人物",
-    accent: "#4f46e5",
-    bandBg: "bg-indigo-600",
+    accent: "#256ef4",
+    bandBg: "bg-[var(--lb-ai)]",
     badgeBg: "bg-indigo-50",
     badgeText: "text-indigo-700",
     border: "border-indigo-200",
-    minimapColor: "#4f46e5",
+    minimapColor: "#256ef4",
     icon: Users,
   },
   item: {
@@ -102,12 +102,12 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
   },
   timeline: {
     label: "时间线",
-    accent: "#7c3aed",
-    bandBg: "bg-violet-500",
-    badgeBg: "bg-violet-50",
-    badgeText: "text-violet-700",
-    border: "border-violet-200",
-    minimapColor: "#7c3aed",
+    accent: "#0d9488",
+    bandBg: "bg-teal-500",
+    badgeBg: "bg-teal-50",
+    badgeText: "text-teal-700",
+    border: "border-teal-200",
+    minimapColor: "#0d9488",
     icon: Clock,
   },
 };
@@ -235,10 +235,10 @@ function LoreEdgeLine({
   const showLabel = data?.showLabel ?? false;
 
   const stroke = highlighted
-    ? "#4f46e5"
+    ? "var(--lb-ai)"
     : inferred
-      ? "#94a3b8"
-      : "#6366f1";
+      ? "#68707d"
+      : "var(--lb-ai)";
 
   return (
     <>
@@ -365,8 +365,10 @@ function computePositions(
 }
 
 export function TopologyPage({ project }: { project: Project | null }) {
-  const { notify } = useAppStore();
+  const { notify, uiTheme } = useAppStore();
   const currentProjectId = project?.id ?? "";
+  const aiColor = uiTheme === "forest" ? "#1e8a6e" : uiTheme === "linen" ? "#0a59f7" : "#256ef4";
+  const dotColor = uiTheme === "linen" ? "#cfc8b8" : "#303642";
 
   const [graph, setGraph] = useState<TopologyGraph>({ nodes: [], edges: [] });
   const [loading, setLoading] = useState(false);
@@ -491,7 +493,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
           type: MarkerType.ArrowClosed,
           width: 14,
           height: 14,
-          color: touchesSelected ? "#4f46e5" : e.inferred ? "#94a3b8" : "#6366f1",
+          color: touchesSelected ? aiColor : e.inferred ? "#68707d" : aiColor,
         },
         data: {
           raw: e,
@@ -512,6 +514,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
     connectedToSelected,
     degreeMap,
     showAllLabels,
+    aiColor,
     setRfNodes,
     setRfEdges,
   ]);
@@ -850,7 +853,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
                 maxZoom={2}
                 proOptions={{ hideAttribution: true }}
               >
-                <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#cbd5e1" />
+                <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color={dotColor} />
                 <Controls showInteractive={false} />
                 <MiniMap
                   pannable

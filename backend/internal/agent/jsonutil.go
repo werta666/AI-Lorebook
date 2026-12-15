@@ -3,14 +3,17 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
+var thinkBlockRe = regexp.MustCompile(`(?is)<think>.*?</think>`)
+
 // ExtractJSON tolerantly extracts a JSON object from raw LLM output (including
-// markdown ```json fences or leading/trailing prose) and unmarshals into out.
+// <think> tags, markdown ```json fences, or leading/trailing prose) and unmarshals into out.
 func ExtractJSON[T any](raw string) (T, error) {
 	var zero T
-	s := strings.TrimSpace(raw)
+	s := strings.TrimSpace(thinkBlockRe.ReplaceAllString(raw, ""))
 	if s == "" {
 		return zero, fmt.Errorf("empty model output")
 	}
