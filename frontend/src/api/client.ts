@@ -282,6 +282,7 @@ export const api = {
     request<WalkSession>(`/api/projects/${pid}/walk`, { method: "POST", body: JSON.stringify(data) }),
   getWalk: (id: string) => request<WalkSession>(`/api/walk/${id}`),
   deleteWalk: (id: string) => request<{ deleted: boolean }>(`/api/walk/${id}`, { method: "DELETE" }),
+  rewindWalk: (id: string) => request<WalkSession>(`/api/walk/${id}/rewind`, { method: "POST", body: "{}" }),
   harvestWalk: (id: string) => request<WalkSession>(`/api/walk/${id}/harvest`, { method: "POST", body: "{}" }),
   applyWalkHarvest: (
     id: string,

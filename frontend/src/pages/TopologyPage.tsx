@@ -64,9 +64,9 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "人物",
     accent: "#256ef4",
     bandBg: "bg-[var(--lb-ai)]",
-    badgeBg: "bg-indigo-50",
-    badgeText: "text-indigo-700",
-    border: "border-indigo-200",
+    badgeBg: "bg-[var(--lb-ai-soft)]",
+    badgeText: "text-[var(--lb-ai-ink)]",
+    border: "border-[var(--lb-ai-border)]",
     minimapColor: "#256ef4",
     icon: Users,
   },
@@ -74,9 +74,9 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "物品",
     accent: "#d97706",
     bandBg: "bg-amber-500",
-    badgeBg: "bg-amber-50",
-    badgeText: "text-amber-700",
-    border: "border-amber-200",
+    badgeBg: "bg-amber-500/12",
+    badgeText: "text-amber-400",
+    border: "border-amber-500/30",
     minimapColor: "#d97706",
     icon: Package,
   },
@@ -84,33 +84,68 @@ const TYPE_META: Record<EntityType, TypeStyle> = {
     label: "技能",
     accent: "#0284c7",
     bandBg: "bg-sky-500",
-    badgeBg: "bg-sky-50",
-    badgeText: "text-sky-700",
-    border: "border-sky-200",
+    badgeBg: "bg-sky-500/12",
+    badgeText: "text-sky-400",
+    border: "border-sky-500/30",
     minimapColor: "#0284c7",
     icon: Sparkles,
   },
   hook: {
     label: "伏笔",
-    accent: "#059669",
+    accent: "#10b981",
     bandBg: "bg-emerald-500",
-    badgeBg: "bg-emerald-50",
-    badgeText: "text-emerald-700",
-    border: "border-emerald-200",
-    minimapColor: "#059669",
+    badgeBg: "bg-emerald-500/12",
+    badgeText: "text-emerald-400",
+    border: "border-emerald-500/30",
+    minimapColor: "#10b981",
     icon: Anchor,
   },
   timeline: {
     label: "时间线",
-    accent: "#0d9488",
+    accent: "#14b8a6",
     bandBg: "bg-teal-500",
-    badgeBg: "bg-teal-50",
-    badgeText: "text-teal-700",
-    border: "border-teal-200",
-    minimapColor: "#0d9488",
+    badgeBg: "bg-teal-500/12",
+    badgeText: "text-teal-400",
+    border: "border-teal-500/30",
+    minimapColor: "#14b8a6",
     icon: Clock,
   },
 };
+
+function localizeLoreText(raw: string): string {
+  if (!raw) return "";
+  const dict: Record<string, string> = {
+    protagonist: "主角",
+    antagonist: "反派",
+    supporting: "重要配角",
+    minor: "次要角色",
+    alive: "活跃",
+    active: "生效中",
+    event: "时间节点",
+    missing: "失踪",
+    injured: "重伤",
+    dead: "已故",
+    intact: "完好",
+    consumed: "已消耗",
+    destroyed: "已损毁",
+    lost: "遗失",
+    seed: "构思种子",
+    planted: "已埋设",
+    advanced: "推进中",
+    resolved: "已回收",
+    superseded: "已废弃",
+    immediate: "即时伏笔",
+    "near-term": "近期伏笔",
+    "mid-arc": "中卷伏笔",
+    "slow-burn": "长线伏笔",
+    endgame: "终局伏笔",
+  };
+  let out = raw;
+  for (const [k, v] of Object.entries(dict)) {
+    out = out.replace(new RegExp(`\\b${k}\\b`, "gi"), v);
+  }
+  return out;
+}
 
 const TYPE_ORDER: EntityType[] = ["character", "item", "skill", "hook", "timeline"];
 
@@ -143,63 +178,79 @@ function LoreNodeCard({ data }: NodeProps<Node<LoreNodeData>>) {
   const { raw, degree, isSelected, isDimmed } = data;
   const meta = TYPE_META[raw.type] ?? TYPE_META.character;
   const Icon = meta.icon;
+  const subText = localizeLoreText(raw.subtitle || "");
+  const statusText = localizeLoreText(raw.status || "");
+  const monogram = raw.label ? raw.label.slice(0, 1) : "典";
 
   return (
     <div
-      className={`group relative w-[204px] rounded-xl bg-white border transition-all duration-150 overflow-hidden ${
+      className={`lb-tactile-card group relative w-[224px] overflow-hidden rounded-2xl border bg-[var(--lb-surface)] transition-all duration-150 ${
         isSelected
-          ? "border-indigo-500 ring-2 ring-indigo-500/25 shadow-lg"
-          : `${meta.border} shadow-sm hover:shadow-md`
-      } ${isDimmed ? "opacity-35" : "opacity-100"}`}
+          ? "border-[var(--lb-ai)] ring-2 ring-[var(--lb-ai-soft)]"
+          : "border-[var(--lb-border-strong)] hover:border-[var(--lb-ai-border)]"
+      } ${isDimmed ? "opacity-25" : "opacity-100"}`}
     >
-      <div className={`h-1 w-full ${meta.bandBg}`} />
+      <div
+        className="h-[2.5px] w-full opacity-90"
+        style={{ background: `linear-gradient(90deg, ${meta.accent}, transparent)` }}
+      />
 
       <Handle
         id="top"
         type="source"
         position={Position.Top}
-        className="!w-2 !h-2 !bg-indigo-400 !border-white !opacity-0 group-hover:!opacity-100 transition-opacity"
+        className="!h-2 !w-2 !border-[var(--lb-surface)] !bg-[var(--lb-ai)] !opacity-0 transition-opacity group-hover:!opacity-100"
       />
       <Handle
         id="right"
         type="source"
         position={Position.Right}
-        className="!w-2 !h-2 !bg-indigo-400 !border-white !opacity-0 group-hover:!opacity-100 transition-opacity"
+        className="!h-2 !w-2 !border-[var(--lb-surface)] !bg-[var(--lb-ai)] !opacity-0 transition-opacity group-hover:!opacity-100"
       />
       <Handle
         id="bottom"
         type="source"
         position={Position.Bottom}
-        className="!w-2 !h-2 !bg-indigo-400 !border-white !opacity-0 group-hover:!opacity-100 transition-opacity"
+        className="!h-2 !w-2 !border-[var(--lb-surface)] !bg-[var(--lb-ai)] !opacity-0 transition-opacity group-hover:!opacity-100"
       />
       <Handle
         id="left"
         type="source"
         position={Position.Left}
-        className="!w-2 !h-2 !bg-indigo-400 !border-white !opacity-0 group-hover:!opacity-100 transition-opacity"
+        className="!h-2 !w-2 !border-[var(--lb-surface)] !bg-[var(--lb-ai)] !opacity-0 transition-opacity group-hover:!opacity-100"
       />
 
-      <div className="px-3 py-2.5">
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <span
-            className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md ${meta.badgeBg} ${meta.badgeText}`}
+      <div className="p-3">
+        <div className="flex items-start gap-2.5">
+          <div
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${meta.border} ${meta.badgeBg} ${meta.badgeText} text-xs font-bold`}
           >
-            <Icon className="w-3 h-3 shrink-0" />
-            {meta.label}
-          </span>
-          <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 sf-tabular">
-            <span className={`w-1.5 h-1.5 rounded-full ${statusDotClass(raw.status)}`} />
-            {degree} 关联
-          </span>
+            {raw.type === "character" ? monogram : <Icon className="h-4 w-4" />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className={`text-[10px] font-semibold ${meta.badgeText}`}>
+                {meta.label}
+              </span>
+              <span className="sf-tabular inline-flex items-center gap-1 rounded-full bg-[var(--lb-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--lb-ink-muted)]">
+                {degree} 关联
+              </span>
+            </div>
+            <div className="mt-0.5 truncate text-[13px] font-bold text-[var(--lb-ink)]">
+              {raw.label}
+            </div>
+          </div>
         </div>
 
-        <div className="text-[13px] font-semibold text-slate-900 leading-snug break-words">
-          {raw.label}
-        </div>
-
-        {(raw.subtitle || raw.status) && (
-          <div className="mt-1 text-[11px] text-slate-500 leading-snug line-clamp-2">
-            {raw.subtitle || raw.status}
+        {(subText || statusText) && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--lb-border)] pt-2 text-[11px]">
+            <span className="truncate text-[var(--lb-ink-muted)]">{subText || "已收录设定"}</span>
+            {statusText && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-[var(--lb-ink-soft)]">
+                <span className={`h-1.5 w-1.5 rounded-full ${statusDotClass(raw.status)}`} />
+                {statusText}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -261,12 +312,12 @@ function LoreEdgeLine({
               transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
               pointerEvents: "none",
             }}
-            className={`absolute px-2 py-0.5 rounded-full text-[10px] font-medium border shadow-xs whitespace-nowrap ${
+            className={`absolute whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-medium shadow-xs ${
               highlighted
-                ? "bg-indigo-600 text-white border-indigo-600"
+                ? "border-[var(--lb-ai)] bg-[var(--lb-ai)] text-white"
                 : inferred
-                  ? "bg-white/90 text-slate-600 border-slate-200"
-                  : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                  ? "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)]"
+                  : "border-[var(--lb-ai-border)] bg-[var(--lb-surface)] text-[var(--lb-ai-ink)]"
             }`}
           >
             {raw.label}
@@ -379,6 +430,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
   const [typeFilter, setTypeFilter] = useState<EntityType | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showAllLabels, setShowAllLabels] = useState(false);
+  const [showInferred, setShowInferred] = useState(false);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [listFilter, setListFilter] = useState<"all" | "explicit" | "inferred">("all");
@@ -446,11 +498,19 @@ export function TopologyPage({ project }: { project: Project | null }) {
 
   const visibleNodeIdSet = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
 
+  const hasExplicitEdges = useMemo(() => graph.edges.some((e) => !e.inferred), [graph.edges]);
+
   const visibleEdges = useMemo(() => {
-    return graph.edges.filter(
-      (e) => visibleNodeIdSet.has(e.source_id) && visibleNodeIdSet.has(e.target_id),
-    );
-  }, [graph.edges, visibleNodeIdSet]);
+    return graph.edges.filter((e) => {
+      if (!visibleNodeIdSet.has(e.source_id) || !visibleNodeIdSet.has(e.target_id)) return false;
+      if (e.inferred && !showInferred && hasExplicitEdges) {
+        if (!selectedNodeId || (e.source_id !== selectedNodeId && e.target_id !== selectedNodeId)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [graph.edges, visibleNodeIdSet, showInferred, hasExplicitEdges, selectedNodeId]);
 
   const connectedToSelected = useMemo(() => {
     const set = new Set<string>();
@@ -784,11 +844,25 @@ export function TopologyPage({ project }: { project: Project | null }) {
 
               <button
                 type="button"
+                onClick={() => setShowInferred((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
+                  showInferred || !hasExplicitEdges
+                    ? "border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] text-[var(--lb-ai-ink)]"
+                    : "border-[var(--lb-border)] bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                }`}
+                title="显示或隐藏设定同源隐式关联连线（点击节点时自动亮起关联边）"
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                {showInferred ? "含隐式关联" : "仅核心显式关系"}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowAllLabels((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
                   showAllLabels
-                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                    ? "border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] text-[var(--lb-ai-ink)]"
+                    : "border-[var(--lb-border)] bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
                 }`}
               >
                 <Tag className="w-3.5 h-3.5" />
@@ -866,13 +940,13 @@ export function TopologyPage({ project }: { project: Project | null }) {
               </ReactFlow>
 
               {/* Floating Legend & Hint */}
-              <div className="pointer-events-none absolute bottom-3 left-14 flex flex-wrap items-center gap-2 bg-white/92 backdrop-blur-sm border border-slate-200/90 rounded-xl px-3 py-1.5 shadow-xs text-[11px] text-slate-600">
-                <span className="font-medium text-slate-800 sf-tabular">
+              <div className="pointer-events-none absolute bottom-3 left-14 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] px-3 py-1.5 text-[11px] text-[var(--lb-ink-muted)] shadow-xs backdrop-blur-md">
+                <span className="font-medium text-[var(--lb-ink)] sf-tabular">
                   {visibleNodes.length} 节点 · {visibleEdges.length} 条关系
                 </span>
-                <span className="text-slate-300">|</span>
+                <span className="text-[var(--lb-border-strong)]">|</span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="w-4 h-0.5 bg-indigo-500 inline-block" /> 显式关系
+                  <span className="w-4 h-0.5 bg-[var(--lb-ai)] inline-block" /> 显式关系
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="w-4 border-t border-dashed border-slate-400 inline-block" /> 设定推演

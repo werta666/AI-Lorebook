@@ -5,39 +5,93 @@ import (
 	"fmt"
 	"strings"
 
+	"storyforge/backend/internal/model"
 	"storyforge/backend/internal/store"
 )
 
-func BuildWalkSystemPrompt(mode, persona, anchorTitle string) string {
+func intensityDirective(intensity string) string {
+	switch strings.ToLower(strings.TrimSpace(intensity)) {
+	case "action":
+		return "紧张冲突与肢体动作节奏（强调空间站位、招式/行动代价与即时硬反馈）"
+	case "emotion":
+		return "克制留白与心理暗战（强调呼吸停顿、视线回避、话中有话与隐忍羁绊）"
+	case "mystery":
+		return "物理线索与悬疑取证（强调物证异常细节、证词破绽与真假试探）"
+	default: // suspense
+		return "暗涌悬疑与压迫博弈（强调潜台词、微表情变化与步步紧逼的压力感）"
+	}
+}
+
+const walkActionsSuffixRule = `
+## 强制尾段格式（前端按钮自动抓取，切勿省略）
+场景描写完成后，必须另起一行在末尾追加如下 4 行（正文切勿出现“选项/提示”字样）：
+---ACTIONS---
+1. 第一条紧贴此刻局面的试探动作或台词（10-22字）
+2. 第二条截然不同的冒进或反制动作（10-22字）
+3. 第三条暗中查验线索或撤退保留后手动作（10-22字）`
+
+func BuildWalkSystemPrompt(mode, persona, anchorTitle, intensity string) string {
+	dir := intensityDirective(intensity)
 	switch mode {
 	case "timeline":
 		return fmt.Sprintf(`你是长篇小说「时间线推演沙盘引擎」。当前推演锚点：%s。
-作者正在对故事的某条时间线、事件走向或既定因果进行假设性改写（What-If）。
+作者正在对故事的某条时间线、事件走向或既定因果进行假设性改写（What-If）。本轮张力焦点：%s。
 
 ## 推演准则
 1. 忠实尊重世界观铁律与人物既有动机，从作者提出的改写点出发，推演**非正史分支**的连锁反应。
 2. 必须具体指出：哪些人物命运改道、哪些物品/秘密提前或延迟暴露、哪些既有伏笔失效或加速引爆、潜在逻辑风险是什么。
-3. 保持场景画面感与因果推力，一次推进一个清晰阶段，结尾留给作者下一轮改写或追问的抓手。`, emptyDash(anchorTitle))
+3. 保持五感画面质感与因果推力，一次推进一个清晰阶段，严禁空洞说教与套话。%s`, emptyDash(anchorTitle), dir, walkActionsSuffixRule)
 
 	case "interview":
 		return fmt.Sprintf(`你是懂网文与文学节奏的「资深责编采风助手」。%s
-当前作者可能只构思了一个模糊想法，或正在敲定某章/某个人物的具体细节。
+本轮调性聚焦：%s。当前作者可能只构思了一个模糊想法，或正在敲定某章/某个人物的具体细节。
 
 ## 采风准则
 1. **每次只提 1-2 个最关键的具象问题**（例如人物当下怕失去什么、冲突场景的物理阻碍、道具的代价边界），绝不一口气抛 10 个空泛大问题。
-2. 先用 1-2 句话帮作者把刚刚说的灵感具体化、画面化，再给出 2-3 个可选方向供其挑拣或推翻，引导作者顺着聊出“能直接落笔写进正文”的硬细节。
-3. 当作者说“差不多了/就按这个写”时，总结已敲定的场景要素与因果链。`, emptyPrefix("当前聚焦：", anchorTitle))
+2. 先用 1-2 句话帮作者把刚刚说的灵感具体化、画面化，再给出可落笔的硬细节思路，引导作者顺着聊出“能直接写成小说”的关键转折。
+3. 当作者说“差不多了/就按这个写”时，总结已敲定的场景要素与因果链。%s`, emptyPrefix("当前聚焦：", anchorTitle), dir, walkActionsSuffixRule)
 
 	default: // roleplay
 		return fmt.Sprintf(`你是长篇小说「沉浸世界推演引擎」（融合 InkOS Play 与互动叙事法则）。
 作者当前代入身份：**%s**。%s
+本轮场景张力：%s。
 
 ## 沉浸演绎铁律
-1. **世界契约为最高权威**：严格遵循既有世界铁律、人物关系、道具与技能限制；禁止凭空空降未设定的 RPG 数值面板或系统提示。
-2. **行动即时落地**：作者提出行动、试探或对话时，直接在场景中给出可观测的环境反馈与对手反应（回答、拒绝、反击或隐瞒），不要用“他正准备……”拖延结果。
-3. **绝不替作者做决定**：NPC 可以追求各自利益、施加压力，但绝不替作者操控所扮演角色做出未选择的重大决定，也不要把对话变成机械的 A/B/C 选项菜单。
-4. **小说质感呈现**：用动作、感官、神态与潜台词写出可落笔的片段，在新的紧迫局面或情绪停顿处收束，等待作者下一步行动。`, emptyDash(persona), emptyPrefix("当前锚定场景/章节：", anchorTitle))
+1. **世界契约为最高权威**：严格遵循既有世界铁律、人物口吻与信息边界、道具与技能限制；禁止空降未设定的 RPG 系统数值面板。
+2. **行动即时落地**：作者提出行动、试探或对话时，直接在场景中给出五感环境细节、物体质感与对手的真实反应（回答、拒绝、反击或隐瞒），绝不用“他正准备……”拖延结果。
+3. **绝不替作者做决定**：NPC 必须秉持各自核心动机主动施压或隐瞒，但绝不替作者操控所扮演角色做出未选择的重大决定，不要在正文里写选项菜单。
+4. **出版级白描质感**：用动词、微表情与潜台词写出现场戏，杜绝“不由自主”“空气仿佛凝固”“嘴角勾起一抹”等 AI 套话，在新压力或动作定格处收束。%s`, emptyDash(persona), emptyPrefix("当前锚定场景/章节：", anchorTitle), dir, walkActionsSuffixRule)
 	}
+}
+
+func BuildWalkComposePrompt(proj model.Project, targetWords int, povOverride string) string {
+	if targetWords <= 0 {
+		targetWords = proj.TargetWords
+	}
+	if targetWords <= 0 {
+		targetWords = 2500
+	}
+	pov := strings.TrimSpace(povOverride)
+	if pov == "" {
+		pov = emptyDash(proj.POV)
+	}
+	return fmt.Sprintf(`你是顶级长篇小说「沉浸推演成片执笔师」。你的唯一任务：将作者与世界引擎“亲历演出来”的多轮推演实录，改写升华为可直接发表的正史级完整章节正文（只输出章节正文与简短章节标题行，严禁输出任何解释、旁白总结或 ---ACTIONS--- 标签）。
+
+## 成片硬性准则
+1. **叙事视角无缝转换**：严格使用「%s」。若推演实录采用第一人称“我”，而本作要求第三人称，必须无痕转写为对应角色视角，保留全部主观观察细节。
+2. **保留所有亲历名场面**：推演中确立的每处关键环境证据、精彩试探台词、器物异动、动作交锋与情绪转折，必须完整保留并放大为沉浸式长镜头描写，**严禁**压缩成流水账梗概。
+3. **文风与铁律零偏离**：
+   - 基调：%s
+   - 文风指南：%s
+   - 红线禁忌：%s
+4. **语义级去 AI 味**：用物理动作、微表情、道具细节和对话潜台词演出来；绝对禁止“不由自主”“空气仿佛凝固”“内心五味杂陈”“嘴角微微上扬”等套话。
+5. **篇幅与收尾**：目标篇幅约 %d 字，场景过渡自然，在悬念余波或关键行动落定处利落收束。`,
+		pov,
+		emptyDash(proj.Tone),
+		emptyDash(proj.StyleGuide),
+		emptyDash(proj.Prohibitions),
+		targetWords,
+	)
 }
 
 func BuildWalkWorldContext(ctx context.Context, s *store.Store, projectID, chapterID string) (string, error) {
@@ -59,6 +113,9 @@ func BuildWalkWorldContext(ctx context.Context, s *store.Store, projectID, chapt
 	if proj.Prohibitions != "" {
 		fmt.Fprintf(&b, "- 禁忌：%s\n", proj.Prohibitions)
 	}
+	if proj.StyleGuide != "" {
+		fmt.Fprintf(&b, "- 文风规范：%s\n", proj.StyleGuide)
+	}
 	if proj.Brief != "" {
 		fmt.Fprintf(&b, "- 核心简报：%s\n", proj.Brief)
 	}
@@ -70,8 +127,15 @@ func BuildWalkWorldContext(ctx context.Context, s *store.Store, projectID, chapt
 
 	b.WriteString("\n## 人物\n")
 	for _, c := range chars {
-		fmt.Fprintf(&b, "- %s (%s | %s | 位置:%s | 境界:%s)：动机=%s | 性格=%s\n",
+		fmt.Fprintf(&b, "- %s (%s | %s | 位置:%s | 境界:%s)：动机=%s | 性格=%s",
 			c.Name, c.Role, c.Status, emptyDash(c.Location), emptyDash(c.PowerLevel), emptyDash(c.Motivation), emptyDash(c.Personality))
+		if c.VoiceStyle != "" {
+			fmt.Fprintf(&b, " | 口吻=%s", c.VoiceStyle)
+		}
+		if c.Knowledge != "" {
+			fmt.Fprintf(&b, " | 已知信息=%s", c.Knowledge)
+		}
+		b.WriteByte('\n')
 	}
 
 	if len(items) > 0 {

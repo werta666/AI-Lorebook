@@ -107,8 +107,10 @@ type RootNodeData = {
   title: string;
   genre: string;
   ruleCount: number;
+  committed: number;
   generated: number;
   total: number;
+  totalWords: number;
   dir: Direction;
 };
 
@@ -123,6 +125,7 @@ type VolumeNodeData = {
 type ChapterNodeData = {
   ch: Chapter;
   charNames: string[];
+  targetWords: number;
   selected: boolean;
   dir: Direction;
 };
@@ -142,30 +145,58 @@ type HookLeafData = {
 
 function LogicRootNode({ data }: NodeProps<Node<RootNodeData>>) {
   const pct = data.total > 0 ? Math.round((data.generated / data.total) * 100) : 0;
+  const commitPct = data.total > 0 ? Math.round((data.committed / data.total) * 100) : 0;
   return (
-    <div className="lb-tactile-card relative w-[240px] rounded-2xl border border-[var(--lb-ai-border)] bg-[var(--lb-surface)] p-4">
+    <div className="lb-tactile-card relative w-[256px] overflow-hidden rounded-2xl border border-[var(--lb-ai-border)] bg-[var(--lb-surface)]">
+      <div
+        className="h-[3px] w-full"
+        style={{ background: "linear-gradient(90deg, var(--lb-accent), var(--lb-ai))" }}
+      />
       <Handle
         id="out"
         type="source"
         position={data.dir === "TB" ? Position.Bottom : Position.Right}
         className="!opacity-0"
       />
-      <div className="flex items-center justify-between text-[10px] text-[var(--lb-ink-soft)]">
-        <span className="inline-flex items-center gap-1 font-semibold text-[var(--lb-ai-ink)]">
-          <BookOpen className="h-3 w-3" /> 作品逻辑根
-        </span>
-        <span className="sf-tabular">{data.ruleCount} 铁律</span>
-      </div>
-      <div className="sf-serif mt-1.5 text-base font-bold text-[var(--lb-ink)]">{data.title}</div>
-      <div className="mt-2 space-y-1">
-        <div className="sf-tabular flex justify-between text-[10px] text-[var(--lb-ink-muted)]">
-          <span>章节生成进度</span>
-          <span>
-            {data.generated}/{data.total} ({pct}%)
+      <div className="p-4">
+        <div className="flex items-center justify-between text-[10px]">
+          <span className="inline-flex items-center gap-1 font-semibold text-[var(--lb-ai-ink)]">
+            <BookOpen className="h-3 w-3" /> 作品逻辑根
+          </span>
+          <span className="rounded-full bg-[var(--lb-elevated)] px-2 py-0.5 text-[10px] text-[var(--lb-ink-muted)]">
+            {data.genre || "长篇"}
           </span>
         </div>
-        <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--lb-elevated)]">
-          <div className="h-full rounded-full bg-[var(--lb-ai)]" style={{ width: `${pct}%` }} />
+        <div className="sf-serif mt-2 text-lg font-bold tracking-tight text-[var(--lb-ink)]">
+          {data.title}
+        </div>
+
+        <div className="mt-3 space-y-1.5">
+          <div className="sf-tabular flex justify-between text-[10px] text-[var(--lb-ink-muted)]">
+            <span>全书推进 ({data.generated}/{data.total})</span>
+            <span className="font-semibold text-[var(--lb-ink)]">{pct}%</span>
+          </div>
+          <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--lb-elevated)]">
+            <div className="absolute inset-y-0 left-0 rounded-full bg-[var(--lb-ai)]/55" style={{ width: `${pct}%` }} />
+            <div className="absolute inset-y-0 left-0 rounded-full bg-emerald-500" style={{ width: `${commitPct}%` }} />
+          </div>
+        </div>
+
+        <div className="sf-tabular mt-3 grid grid-cols-3 divide-x divide-[var(--lb-border)] border-t border-[var(--lb-border)] pt-2.5 text-center">
+          <div>
+            <div className="text-xs font-bold text-[var(--lb-ink)]">{data.ruleCount}</div>
+            <div className="text-[10px] font-medium text-[var(--lb-ink-muted)]">铁律</div>
+          </div>
+          <div>
+            <div className="text-xs font-bold text-emerald-400">{data.committed}</div>
+            <div className="text-[10px] font-medium text-[var(--lb-ink-muted)]">定稿</div>
+          </div>
+          <div>
+            <div className="text-xs font-bold text-[var(--lb-accent)]">
+              {(data.totalWords / 1000).toFixed(1)}k
+            </div>
+            <div className="text-[10px] font-medium text-[var(--lb-ink-muted)]">总字数</div>
+          </div>
         </div>
       </div>
     </div>
@@ -173,14 +204,16 @@ function LogicRootNode({ data }: NodeProps<Node<RootNodeData>>) {
 }
 
 function LogicVolumeNode({ data }: NodeProps<Node<VolumeNodeData>>) {
+  const volPct = data.chapterCount > 0 ? Math.round((data.generatedCount / data.chapterCount) * 100) : 0;
   return (
     <div
-      className={`lb-tactile-card relative w-[224px] rounded-2xl border bg-[var(--lb-surface)] p-3.5 transition ${
+      className={`lb-tactile-card relative w-[232px] overflow-hidden rounded-2xl border bg-[var(--lb-surface)] transition ${
         data.selected
           ? "border-[var(--lb-ai)] ring-2 ring-[var(--lb-ai-soft)]"
           : "border-[var(--lb-border-strong)]"
       }`}
     >
+      <div className="absolute inset-y-0 left-0 w-[3px] bg-[var(--lb-ai)]" />
       <Handle
         id="in"
         type="target"
@@ -193,33 +226,47 @@ function LogicVolumeNode({ data }: NodeProps<Node<VolumeNodeData>>) {
         position={data.dir === "TB" ? Position.Bottom : Position.Right}
         className="!opacity-0"
       />
-      <div className="flex items-center justify-between gap-2 text-[10px]">
-        <span className="inline-flex items-center gap-1 font-semibold text-[var(--lb-ai-ink)]">
-          <Layers className="h-3 w-3" /> 第 {data.vol.sort_order} 卷
-        </span>
-        <span className="sf-tabular text-[var(--lb-ink-soft)]">
-          已生成 {data.generatedCount}/{data.chapterCount}
-        </span>
-      </div>
-      <div className="mt-1 text-xs font-bold text-[var(--lb-ink)]">{data.vol.title}</div>
-      {data.vol.irreversible_change && (
-        <div className="mt-1.5 line-clamp-2 border-l-2 border-rose-500/60 pl-2 text-[10px] text-[var(--lb-ink-muted)]">
-          {data.vol.irreversible_change}
+      <div className="p-3.5 pl-4">
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <span className="sf-tabular inline-flex items-center gap-1 rounded-md bg-[var(--lb-ai-soft)] px-1.5 py-0.5 font-semibold text-[var(--lb-ai-ink)]">
+            <Layers className="h-3 w-3" /> VOL.{String(data.vol.sort_order).padStart(2, "0")}
+          </span>
+          <span className="sf-tabular text-[var(--lb-ink-soft)]">
+            {data.generatedCount}/{data.chapterCount} 章
+          </span>
         </div>
-      )}
+        <div className="mt-1.5 text-[13px] font-bold text-[var(--lb-ink)]">{data.vol.title}</div>
+        <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--lb-elevated)]">
+          <div className="h-full rounded-full bg-[var(--lb-ai)]" style={{ width: `${volPct}%` }} />
+        </div>
+        {data.vol.irreversible_change && (
+          <div className="mt-2 line-clamp-2 rounded-lg border border-rose-500/20 bg-rose-500/8 px-2 py-1 text-[10px] leading-snug text-rose-300">
+            不可逆转折：{data.vol.irreversible_change}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
 function LogicChapterNode({ data }: NodeProps<Node<ChapterNodeData>>) {
-  const { ch, charNames, selected, dir } = data;
+  const { ch, charNames, targetWords, selected, dir } = data;
   const st = chapterBadge(ch);
+  const topColor =
+    ch.status === "committed"
+      ? "#10b981"
+      : isChapterGenerated(ch)
+        ? "var(--lb-ai)"
+        : "rgba(148,163,184,0.35)";
+  const wordPct = targetWords > 0 ? Math.min(100, Math.round(((ch.word_count || 0) / targetWords) * 100)) : 0;
+
   return (
     <div
-      className={`lb-tactile-card relative w-[228px] rounded-2xl border bg-[var(--lb-surface)] p-3.5 transition ${
+      className={`lb-tactile-card relative w-[236px] overflow-hidden rounded-2xl border bg-[var(--lb-surface)] transition ${
         st.dashed ? "border-dashed" : ""
       } ${selected ? "border-[var(--lb-ai)] ring-2 ring-[var(--lb-ai-soft)]" : st.border}`}
     >
+      <div className="h-[2.5px] w-full" style={{ backgroundColor: topColor }} />
       <Handle
         id="in"
         type="target"
@@ -232,29 +279,54 @@ function LogicChapterNode({ data }: NodeProps<Node<ChapterNodeData>>) {
         position={dir === "TB" ? Position.Bottom : Position.Right}
         className="!opacity-0"
       />
-      <div className="flex items-center justify-between gap-1.5">
-        <span className="sf-tabular text-[11px] font-bold text-[var(--lb-ink)]">
-          Ch.{ch.chapter_number}
-        </span>
-        <span
-          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${st.pill}`}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
-          {st.label}
-        </span>
-      </div>
+      <div className="p-3.5">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="sf-tabular rounded-md bg-[var(--lb-elevated)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--lb-ink)]">
+            CH.{String(ch.chapter_number).padStart(2, "0")}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${st.pill}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+            {st.label}
+          </span>
+        </div>
 
-      <div className="mt-1.5 text-xs font-bold text-[var(--lb-ink)] leading-snug">{ch.title}</div>
+        <div className="mt-1.5 text-[13px] font-bold leading-snug text-[var(--lb-ink)]">
+          {ch.title}
+        </div>
 
-      <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
-        {ch.summary || ch.outline || "暂无章纲说明"}
-      </p>
+        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
+          {ch.summary || ch.outline || "暂无章纲说明"}
+        </p>
 
-      <div className="mt-2.5 flex items-center justify-between border-t border-[var(--lb-border)] pt-2 text-[10px] text-[var(--lb-ink-soft)]">
-        <span className="truncate max-w-[130px]">
-          {charNames.length > 0 ? charNames.slice(0, 3).join(" · ") : "未绑人物"}
-        </span>
-        <span className="sf-tabular shrink-0">{ch.word_count || 0} 字</span>
+        {charNames.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {charNames.slice(0, 3).map((nm) => (
+              <span
+                key={nm}
+                className="rounded-md border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--lb-ink-muted)]"
+              >
+                {nm}
+              </span>
+            ))}
+            {charNames.length > 3 && (
+              <span className="px-1 py-0.5 text-[10px] text-[var(--lb-ink-soft)]">
+                +{charNames.length - 3}
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--lb-border)] pt-2 text-[10px] text-[var(--lb-ink-soft)]">
+          <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--lb-elevated)]">
+            <div
+              className="h-full rounded-full"
+              style={{ width: `${wordPct}%`, backgroundColor: topColor }}
+            />
+          </div>
+          <span className="sf-tabular shrink-0">{ch.word_count || 0} 字</span>
+        </div>
       </div>
     </div>
   );
@@ -264,12 +336,13 @@ function LogicTimelineNode({ data }: NodeProps<Node<TimelineLeafData>>) {
   const { ev, selected, dir } = data;
   return (
     <div
-      className={`lb-tactile-card relative w-[205px] rounded-xl border bg-[var(--lb-surface)] p-3 ${
+      className={`lb-tactile-card relative w-[212px] overflow-hidden rounded-xl border bg-[var(--lb-surface)] p-3 pl-3.5 ${
         selected
           ? "border-[var(--lb-ai)] ring-2 ring-[var(--lb-ai-soft)]"
           : "border-teal-500/35"
       }`}
     >
+      <div className="absolute inset-y-0 left-0 w-[3px] bg-teal-500" />
       <Handle
         id="in"
         type="target"
@@ -283,10 +356,10 @@ function LogicTimelineNode({ data }: NodeProps<Node<TimelineLeafData>>) {
         className="!opacity-0"
       />
       <div className="flex items-center gap-1 text-[10px] font-semibold text-teal-400">
-        <Clock className="h-3 w-3" />
+        <Clock className="h-3 w-3 shrink-0" />
         <span className="truncate">{ev.story_time || `事件 #${ev.sort_order}`}</span>
       </div>
-      <div className="mt-1 text-xs font-semibold text-[var(--lb-ink)] leading-snug">{ev.title}</div>
+      <div className="mt-1 text-xs font-semibold leading-snug text-[var(--lb-ink)]">{ev.title}</div>
     </div>
   );
 }
@@ -294,9 +367,10 @@ function LogicTimelineNode({ data }: NodeProps<Node<TimelineLeafData>>) {
 function LogicHookNode({ data }: NodeProps<Node<HookLeafData>>) {
   const { hook, overdue, selected, dir } = data;
   const resolved = hook.status === "resolved" || hook.status === "已回收";
+  const barCls = overdue ? "bg-amber-500" : "bg-emerald-500";
   return (
     <div
-      className={`lb-tactile-card relative w-[205px] rounded-xl border bg-[var(--lb-surface)] p-3 ${
+      className={`lb-tactile-card relative w-[212px] overflow-hidden rounded-xl border bg-[var(--lb-surface)] p-3 pl-3.5 ${
         selected
           ? "border-[var(--lb-ai)] ring-2 ring-[var(--lb-ai-soft)]"
           : overdue
@@ -306,6 +380,7 @@ function LogicHookNode({ data }: NodeProps<Node<HookLeafData>>) {
               : "border-[var(--lb-border)]"
       }`}
     >
+      <div className={`absolute inset-y-0 left-0 w-[3px] ${barCls}`} />
       <Handle
         id="in"
         type="target"
@@ -315,18 +390,18 @@ function LogicHookNode({ data }: NodeProps<Node<HookLeafData>>) {
       <div className="flex items-center justify-between gap-1 text-[10px]">
         <span
           className={`inline-flex items-center gap-1 font-semibold ${
-            resolved ? "text-emerald-400" : overdue ? "text-amber-400" : "text-emerald-400"
+            overdue ? "text-amber-400" : "text-emerald-400"
           }`}
         >
-          <Anchor className="h-3 w-3" /> 伏笔
+          <Anchor className="h-3 w-3" /> {resolved ? "伏笔已收" : "伏笔"}
         </span>
-        <span className="sf-tabular text-[var(--lb-ink-soft)]">
+        <span className="sf-tabular rounded bg-[var(--lb-elevated)] px-1.5 py-0.5 text-[9px] text-[var(--lb-ink-soft)]">
           Ch.{hook.planted_chapter || 0} → Ch.{hook.expected_payoff_chapter || "?"}
         </span>
       </div>
-      <div className="mt-1 text-xs font-semibold text-[var(--lb-ink)] leading-snug">{hook.title}</div>
+      <div className="mt-1 text-xs font-semibold leading-snug text-[var(--lb-ink)]">{hook.title}</div>
       {overdue && (
-        <div className="mt-1 text-[10px] font-medium text-amber-400">待推进/临近回收</div>
+        <div className="mt-1 text-[10px] font-medium text-amber-400">待推进 / 临近回收</div>
       )}
     </div>
   );
@@ -453,7 +528,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
           const evId = `timeline-${ev.id}`;
           const pos =
             direction === "TB"
-              ? { x: chX + 10, y: chY + 195 + slotOffset.count * 100 }
+              ? { x: chX + 10, y: chY + 215 + slotOffset.count * 100 }
               : { x: chX + 295, y: chY + slotOffset.count * 96 };
           slotOffset.count += 1;
           nodes.push({
@@ -490,7 +565,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
             maxChapterNum >= hk.expected_payoff_chapter;
           const pos =
             direction === "TB"
-              ? { x: chX + 10, y: chY + 195 + slotOffset.count * 100 }
+              ? { x: chX + 10, y: chY + 215 + slotOffset.count * 100 }
               : { x: chX + 295, y: chY + slotOffset.count * 96 };
           slotOffset.count += 1;
           nodes.push({
@@ -541,8 +616,10 @@ export function LogicTreePage({ project }: { project: Project | null }) {
           title: project.title,
           genre: project.genre,
           ruleCount: rules.length,
+          committed: stats.committed,
           generated: stats.generated,
           total: chapters.length,
+          totalWords: stats.totalWords,
           dir: "TB",
         },
       });
@@ -559,7 +636,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
           nodes.push({
             id: volId,
             type: "volume",
-            position: { x: laneCenterX - 112, y: 150 },
+            position: { x: laneCenterX - 116, y: 230 },
             data: {
               vol: lane.vol,
               chapterCount: lane.chaps.length,
@@ -582,7 +659,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
         const chStartX = laneCenterX - (lane.chaps.length * chW) / 2;
         lane.chaps.forEach((ch, cIdx) => {
           const chX = chStartX + cIdx * chW + 10;
-          const chY = lane.vol ? 305 : 170;
+          const chY = lane.vol ? 410 : 230;
           const chNodeId = `chapter-${ch.id}`;
           const charNames = (ch.bound_entities?.character_ids ?? [])
             .map((id) => charMap.get(id)?.name)
@@ -592,7 +669,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
             id: chNodeId,
             type: "chapter",
             position: { x: chX, y: chY },
-            data: { ch, charNames, selected: selectedId === chNodeId, dir: "TB" },
+            data: { ch, charNames, targetWords: project.target_words || 3000, selected: selectedId === chNodeId, dir: "TB" },
           });
 
           const gen = isChapterGenerated(ch);
@@ -621,13 +698,22 @@ export function LogicTreePage({ project }: { project: Project | null }) {
         cursorX += w + laneGap;
       });
     } else {
-      // Left-to-right causal tree
-      const rowH = showTimeline || showHooks ? 220 : 165;
+      // Left-to-right causal tree with per-chapter leaf-aware spacing
+      const countLeaves = (ch: Chapter) => {
+        let c = 0;
+        if (showTimeline) c += timeline.filter((ev) => ev.chapter_id === ch.id).length;
+        if (showHooks) {
+          const boundHookSet = new Set(ch.bound_entities?.hook_ids ?? []);
+          c += hooks.filter((h) => h.planted_chapter === ch.chapter_number || boundHookSet.has(h.id)).length;
+        }
+        return c;
+      };
       let cursorY = 0;
       const laneCenters: number[] = [];
 
       lanes.forEach((lane) => {
-        const laneH = Math.max(160, lane.chaps.length * rowH);
+        const chHeights = lane.chaps.map((ch) => Math.max(185, countLeaves(ch) * 102 + 28));
+        const laneH = Math.max(165, chHeights.reduce((s, h) => s + h, 0));
         const laneCenterY = cursorY + laneH / 2 - 55;
         laneCenters.push(laneCenterY);
         let volSource = "logic-root";
@@ -658,9 +744,11 @@ export function LogicTreePage({ project }: { project: Project | null }) {
           volSource = volId;
         }
 
+        let chCursorY = cursorY;
         lane.chaps.forEach((ch, cIdx) => {
           const chX = lane.vol ? 590 : 320;
-          const chY = cursorY + cIdx * rowH;
+          const chY = chCursorY;
+          chCursorY += chHeights[cIdx];
           const chNodeId = `chapter-${ch.id}`;
           const charNames = (ch.bound_entities?.character_ids ?? [])
             .map((id) => charMap.get(id)?.name)
@@ -670,7 +758,7 @@ export function LogicTreePage({ project }: { project: Project | null }) {
             id: chNodeId,
             type: "chapter",
             position: { x: chX, y: chY },
-            data: { ch, charNames, selected: selectedId === chNodeId, dir: "LR" },
+            data: { ch, charNames, targetWords: project.target_words || 3000, selected: selectedId === chNodeId, dir: "LR" },
           });
 
           const gen = isChapterGenerated(ch);
@@ -708,8 +796,10 @@ export function LogicTreePage({ project }: { project: Project | null }) {
           title: project.title,
           genre: project.genre,
           ruleCount: rules.length,
+          committed: stats.committed,
           generated: stats.generated,
           total: chapters.length,
+          totalWords: stats.totalWords,
           dir: "LR",
         },
       });
@@ -746,7 +836,9 @@ export function LogicTreePage({ project }: { project: Project | null }) {
     timeline,
     hooks,
     rules.length,
+    stats.committed,
     stats.generated,
+    stats.totalWords,
     direction,
     showTimeline,
     showHooks,

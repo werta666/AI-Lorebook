@@ -136,6 +136,8 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("GET /api/walk/{id}", s.handleGetWalk)
 	m.HandleFunc("DELETE /api/walk/{id}", s.handleDeleteWalk)
 	m.HandleFunc("POST /api/walk/{id}/turn", s.handleWalkTurnSSE)
+	m.HandleFunc("POST /api/walk/{id}/rewind", s.handleWalkRewind)
+	m.HandleFunc("POST /api/walk/{id}/compose", s.handleWalkComposeSSE)
 	m.HandleFunc("POST /api/walk/{id}/harvest", s.handleWalkHarvest)
 	m.HandleFunc("POST /api/walk/{id}/apply", s.handleWalkApplyHarvest)
 
