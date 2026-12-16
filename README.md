@@ -16,6 +16,24 @@
 
 ---
 
+## 赞助商
+
+<table>
+  <tr>
+    <td align="center" width="180">
+      <a href="https://cloud.geekrcloud.cn/" target="_blank">
+        <img src="https://cloud.geekrcloud.cn/themes/web/www/upload/local6ad91b310b895.png" alt="极纵云 / 极创云计算" height="44" />
+      </a>
+    </td>
+    <td>
+      <a href="https://cloud.geekrcloud.cn/" target="_blank"><b>极纵云 / 极创云计算</b></a><br />
+      高性价比云服务商 · <a href="https://cloud.geekrcloud.cn/" target="_blank">cloud.geekrcloud.cn</a>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心亮点
 
 长篇 AI 写小说常见四大痛点：**写到后面吃书遗忘、正文满篇机械 AI 腔、改稿一不小心覆盖手写段落、部署依赖沉重难维护**。**AI-Lorebook** 基于 **Go 零 CGO 单二进制 + SQLite WAL/FTS5 + React 19** 打造，将设定管理、剧情推演、精修润色与出版导出收拢进同一套高精度工作台：
