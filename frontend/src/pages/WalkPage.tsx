@@ -5,8 +5,6 @@ import {
   Brain,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clapperboard,
   Compass,
   Feather,
@@ -20,7 +18,9 @@ import {
   Package,
   PackageCheck,
   PanelLeft,
+  PanelLeftClose,
   PanelRight,
+  PanelRightClose,
   Plus,
   RotateCcw,
   Send,
@@ -48,6 +48,7 @@ import { useAppStore } from "../store/useAppStore";
 import { EmptyState } from "../components/EmptyState";
 
 type IntensityKey = "suspense" | "action" | "emotion" | "mystery";
+type LeftPanelTab = "dossier" | "sessions";
 type RightPanelTab = "compose" | "harvest";
 
 const MODE_OPTIONS: { key: WalkMode; label: string; shortLabel: string; desc: string; icon: typeof UserRound }[] = [
@@ -138,9 +139,11 @@ export function WalkPage({ project }: { project: Project | null }) {
   const [topology, setTopology] = useState<TopologyGraph>({ nodes: [], edges: [] });
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [dossierOpen, setDossierOpen] = useState(true);
   const [showLeft, setShowLeft] = useState(true);
-  const [showRight, setShowRight] = useState(true);
+  const [leftTab, setLeftTab] = useState<LeftPanelTab>("dossier");
+  const [showRight, setShowRight] = useState(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= 1380,
+  );
   const isFocusMode = !showLeft && !showRight;
   const [walkContext, setWalkContext] = useState<WalkContextSnapshot | null>(null);
 
@@ -201,6 +204,9 @@ export function WalkPage({ project }: { project: Project | null }) {
         setActive(ws[0]);
         setTargetChapterId(ws[0].chapter_id || chs[0]?.id || "");
         setComposeTargetId(ws[0].chapter_id || "");
+        setLeftTab("dossier");
+      } else if (ws.length === 0) {
+        setLeftTab("sessions");
       }
     } catch (e) {
       notify((e as Error).message, "error");
@@ -346,11 +352,38 @@ export function WalkPage({ project }: { project: Project | null }) {
       });
       setNewTitle("");
       setActive(created);
+      setLeftTab("dossier");
       setTargetChapterId(created.chapter_id || chapters[0]?.id || "");
       setComposeTargetId(created.chapter_id || "");
       setComposedChapter(null);
       setComposeStream("");
       notify(`已开启「${modeTitle}」`, "success");
+      await loadAll();
+    } catch (e) {
+      notify((e as Error).message, "error");
+    }
+  };
+
+  const quickStartCurrentChapter = async () => {
+    const chId = currentChapterId || chapters[0]?.id || "";
+    const persona = newPersona || chars[0]?.name || "主角";
+    const ch = chapters.find((c) => c.id === chId);
+    const title = ch ? `代入「${persona}」· ${ch.title}` : `代入「${persona}」试演`;
+    try {
+      const created = await api.createWalk(project.id, {
+        mode: "roleplay",
+        rule_mode: "strict_ooc",
+        persona,
+        chapter_id: chId,
+        title,
+      });
+      setActive(created);
+      setLeftTab("dossier");
+      setTargetChapterId(chId);
+      setComposeTargetId(chId);
+      setComposedChapter(null);
+      setComposeStream("");
+      notify(`已代入「${persona}」开演（《穿书自救》5 次 OOC 严格模式）`, "success");
       await loadAll();
     } catch (e) {
       notify((e as Error).message, "error");
@@ -544,452 +577,484 @@ export function WalkPage({ project }: { project: Project | null }) {
 
   return (
     <div className="flex h-[calc(100vh-3rem)] overflow-hidden bg-[var(--lb-bg)]">
-      {/* Left Session Sidebar */}
+      {/* Left Session Sidebar: Clean 2-Tab Drawer (Zero Nested Cards) */}
       {showLeft && (
-      <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-r border-[var(--lb-border)] bg-[var(--lb-surface)] p-4 xl:w-80">
-        <div>
-          <h2 className="text-sm font-bold text-[var(--lb-ink)]">沉浸式入戏推演</h2>
-          <p className="mt-0.5 text-xs text-[var(--lb-ink-muted)]">
-            先代入世界试演对戏与改写因果，再一键直出正史成片。
-          </p>
+      <aside className="flex w-72 shrink-0 flex-col overflow-hidden border-r border-[var(--lb-border)] bg-[var(--lb-surface)] xl:w-80">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--lb-border)] px-3 py-2">
+          <div className="grid flex-1 grid-cols-2 rounded-xl bg-[var(--lb-elevated)] p-0.5 text-xs font-semibold">
+            {[
+              { key: "dossier" as LeftPanelTab, label: "角色局势" },
+              { key: "sessions" as LeftPanelTab, label: `场次 (${sessions.length})` },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setLeftTab(t.key)}
+                className={`rounded-lg py-1.5 transition ${
+                  leftTab === t.key
+                    ? "bg-[var(--lb-surface)] text-[var(--lb-ai-ink)] shadow-xs"
+                    : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowLeft(false)}
+            title="收起左侧栏"
+            className="rounded-lg p-1.5 text-[var(--lb-ink-soft)] transition hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
         </div>
 
-        {/* Persona Character Dossier + Chapter Reality + OOC HUD */}
-        {(personaDossier || walkContext) && (
-          <div className="rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3 text-xs space-y-2.5">
-            {personaDossier && (
-              <button
-                type="button"
-                onClick={() => setDossierOpen((v) => !v)}
-                className="flex w-full items-center justify-between gap-2 text-left"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[var(--lb-ai)] text-xs font-bold text-white">
-                    {personaDossier.char.name.slice(0, 1)}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate font-bold text-[var(--lb-ink)]">{personaDossier.char.name}</span>
-                      <span className="lb-chip-blue rounded-full px-2 py-0.5 text-[10px] font-semibold">
-                        {personaDossier.roleLabel}
+        <div className="flex-1 overflow-y-auto divide-y divide-[var(--lb-border)] text-xs">
+          {leftTab === "dossier" ? (
+            !personaDossier && !walkContext ? (
+              <div className="p-6 text-center space-y-3">
+                <p className="text-[var(--lb-ink-muted)]">尚未建立角色或推演场次</p>
+                <button
+                  type="button"
+                  onClick={() => setLeftTab("sessions")}
+                  className="rounded-xl bg-[var(--lb-ai)] px-4 py-2 font-semibold text-white hover:bg-[var(--lb-ai-hover)]"
+                >
+                  前往创建场次
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Persona Header */}
+                {personaDossier && (
+                  <div className="px-4 py-3.5 space-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--lb-ai)] text-xs font-bold text-white">
+                        {personaDossier.char.name.slice(0, 1)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-[var(--lb-ink)]">
+                            {personaDossier.char.name}
+                          </span>
+                          <span className="lb-chip-blue rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                            {personaDossier.roleLabel}
+                          </span>
+                        </div>
+                        <p className="truncate text-[11px] text-[var(--lb-ink-muted)]">
+                          {personaDossier.char.power_level || "未知境界"} · {personaDossier.char.faction || "散修"}
+                        </p>
+                      </div>
+                    </div>
+                    {personaDossier.char.personality && (
+                      <p className="text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
+                        <span className="font-semibold text-[var(--lb-ink)]">性格：</span>
+                        {personaDossier.char.personality}
+                      </p>
+                    )}
+                    {personaDossier.char.motivation && (
+                      <p className="text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
+                        <span className="font-semibold text-[var(--lb-ink)]">执念：</span>
+                        {personaDossier.char.motivation}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 5-Strike OOC Meter */}
+                {active && (active.rule_mode !== "free" || (active.state?.ooc_count ?? 0) > 0) && (
+                  <div className="px-4 py-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--lb-ink)]">
+                        <ShieldAlert className="h-3.5 w-3.5 text-rose-500" />
+                        穿书人设 · OOC 警戒
+                      </span>
+                      <span
+                        className={`sf-tabular rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          (active.state?.ooc_count ?? 0) >= (active.state?.max_ooc || 5)
+                            ? "lb-chip-rose"
+                            : (active.state?.ooc_count ?? 0) > 0
+                              ? "lb-chip-amber"
+                              : "lb-chip-green"
+                        }`}
+                      >
+                        {active.state?.ooc_count ?? 0}/{active.state?.max_ooc || 5} 次
                       </span>
                     </div>
-                    <p className="truncate text-[10px] text-[var(--lb-ink-muted)]">
-                      {personaDossier.char.power_level || "未知境界"} · {personaDossier.char.faction || "散修"}
-                    </p>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {Array.from({ length: active.state?.max_ooc || 5 }).map((_, idx) => {
+                        const hits = active.state?.ooc_count ?? 0;
+                        const lit = idx < hits;
+                        return (
+                          <div
+                            key={idx}
+                            className={`h-1.5 rounded-full transition ${
+                              lit
+                                ? hits >= 4
+                                  ? "bg-rose-500"
+                                  : "bg-amber-500"
+                                : "bg-[var(--lb-elevated)]"
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    {active.state?.npc_awakenings && active.state.npc_awakenings.length > 0 && (
+                      <div className="space-y-1 pt-0.5">
+                        {active.state.npc_awakenings.map((aw) => (
+                          <div key={aw.name} className="lb-chip-rose rounded-lg px-2.5 py-1.5 text-[11px] leading-snug">
+                            <span className="font-bold">
+                              {aw.name}（{aw.status}）：
+                            </span>
+                            {aw.note || "已脱离原定剧本自主应对"}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Chapter & Quest Reality Tracker */}
+                {walkContext && (
+                  <div className="px-4 py-3 space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="lb-chip-blue rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                        {walkContext.chapter_number > 0
+                          ? `第 ${walkContext.chapter_number} 章《${walkContext.chapter_title}》`
+                          : "卷内推演锚点"}
+                      </span>
+                      {walkContext.volume_range && (
+                        <span className="text-[10px] text-[var(--lb-ink-soft)]">
+                          {walkContext.volume_title} · {walkContext.volume_range}
+                        </span>
+                      )}
+                    </div>
+                    {walkContext.mainline_goal && (
+                      <p className="leading-relaxed text-[var(--lb-ink-muted)]">
+                        <span className="font-semibold text-[var(--lb-ink)]">主线：</span>
+                        {walkContext.mainline_goal}
+                      </p>
+                    )}
+                    {walkContext.quests.length > 0 && (
+                      <div className="divide-y divide-[var(--lb-border)] pt-1">
+                        {walkContext.quests.map((q) => {
+                          const st = questStatusMeta(q.status, q.resolved_chapter);
+                          return (
+                            <div
+                              key={q.id || q.title}
+                              className={`py-2 first:pt-1 last:pb-0 ${st.muted ? "opacity-60" : ""}`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span
+                                  className={`truncate font-semibold text-[var(--lb-ink)] ${
+                                    st.muted ? "line-through" : ""
+                                  }`}
+                                >
+                                  {q.title}
+                                </span>
+                                <span className={`${st.chip} shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold`}>
+                                  {q.status_label || st.label}
+                                </span>
+                              </div>
+                              {(q.note || q.premise) && (
+                                <p className="mt-0.5 line-clamp-2 text-[10px] text-[var(--lb-ink-muted)]">
+                                  {q.note || q.premise}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Items, Skills & Ties */}
+                {personaDossier && (
+                  <div className="px-4 py-3 space-y-3 text-[11px]">
+                    <div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--lb-ink)]">
+                        <Package className="h-3.5 w-3.5 text-amber-500" /> 随身物品（点击代入调用）
+                      </span>
+                      {(walkContext?.items ?? []).length === 0 && personaDossier.ownedItems.length === 0 ? (
+                        <p className="mt-1 text-[10px] text-[var(--lb-ink-soft)]">暂无登记随身器物</p>
+                      ) : walkContext ? (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {walkContext.items.map((it) => {
+                            const usable = it.usable && it.remaining > 0;
+                            const durTag = it.durability === "consumable" ? "一次性" : "持久";
+                            return (
+                              <button
+                                key={it.id}
+                                type="button"
+                                disabled={!active || !usable}
+                                title={`${it.status_label} · ${it.reason || it.description}`}
+                                onClick={() =>
+                                  setInput((prev) => `${prev ? `${prev} ` : ""}我取出「${it.name}」，`)
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                                  usable
+                                    ? "lb-chip-amber hover:opacity-90 disabled:opacity-50"
+                                    : "lb-chip-neutral opacity-60 line-through cursor-not-allowed"
+                                }`}
+                              >
+                                {!usable && <Lock className="h-2.5 w-2.5" />}
+                                <span>{it.name}</span>
+                                <span className="opacity-85">
+                                  {usable
+                                    ? `(${durTag}${it.remaining > 1 ? `×${it.remaining}` : ""})`
+                                    : "(已耗尽)"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {personaDossier.ownedItems.map((it) => (
+                            <button
+                              key={it.id}
+                              type="button"
+                              disabled={!active}
+                              title={`${it.grade || it.category} · ${it.description}`}
+                              onClick={() =>
+                                setInput((prev) => `${prev ? `${prev} ` : ""}我取出「${it.name}」，`)
+                              }
+                              className="lb-chip-amber rounded-full px-2.5 py-1 text-[10px] font-semibold transition hover:opacity-90 disabled:opacity-50"
+                            >
+                              {it.name}
+                              {it.quantity > 1 ? ` ×${it.quantity}` : ""}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--lb-ink)]">
+                        <Sparkles className="h-3.5 w-3.5 text-[var(--lb-ai)]" /> 掌握功法（点击施展）
+                      </span>
+                      {personaDossier.ownedSkills.length === 0 ? (
+                        <p className="mt-1 text-[10px] text-[var(--lb-ink-soft)]">暂无登记专属功法</p>
+                      ) : (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {personaDossier.ownedSkills.map((sk) => (
+                            <button
+                              key={sk.id}
+                              type="button"
+                              disabled={!active}
+                              title={`熟练度:${sk.proficiency || "未知"} | 代价:${sk.cost_cooldown || "无"}`}
+                              onClick={() =>
+                                setInput((prev) => `${prev ? `${prev} ` : ""}我运转「${sk.name}」，`)
+                              }
+                              className="lb-chip-blue rounded-full px-2.5 py-1 text-[10px] font-semibold transition hover:opacity-90 disabled:opacity-50"
+                            >
+                              {sk.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {personaDossier.ties.length > 0 && (
+                      <div>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--lb-ink)]">
+                          <Network className="h-3.5 w-3.5 text-[var(--lb-ai)]" /> 核心人脉与敌我
+                        </span>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {(walkContext?.ties.length ? walkContext.ties : personaDossier.ties).map((t) => {
+                            const aw = active?.state?.npc_awakenings?.find((a) => a.name === t.other);
+                            return (
+                              <span
+                                key={`${t.other}-${t.label}`}
+                                title={aw ? `觉醒态度：${aw.status} ${aw.note || ""}` : undefined}
+                                className={`${
+                                  aw ? "lb-chip-rose" : "lb-chip-neutral"
+                                } rounded-full px-2 py-0.5 text-[10px] font-medium`}
+                              >
+                                {t.other}·{t.label}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )
+          ) : (
+            <>
+              {/* Sessions Tab: New Theater Form (Flat on Drawer Surface) */}
+              <div className="p-4 space-y-2.5">
+                <p className="font-semibold text-[var(--lb-ink)]">新建推演剧场</p>
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--lb-elevated)] p-0.5">
+                  {MODE_OPTIONS.map((m) => (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => setNewMode(m.key)}
+                      className={`rounded-lg py-1.5 text-[11px] font-medium transition-colors ${
+                        newMode === m.key
+                          ? "bg-[var(--lb-ai)] text-white"
+                          : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                      }`}
+                    >
+                      {m.shortLabel}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
+                  {MODE_OPTIONS.find((m) => m.key === newMode)?.desc}
+                </p>
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">执行规则（可随时切换）</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setNewRuleMode("strict_ooc")}
+                      className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                        newRuleMode === "strict_ooc"
+                          ? "bg-[var(--lb-ai)] text-white"
+                          : "border border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)]"
+                      }`}
+                    >
+                      穿书人设 (5次OOC)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewRuleMode("free")}
+                      className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                        newRuleMode === "free"
+                          ? "bg-[var(--lb-ai)] text-white"
+                          : "border border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)]"
+                      }`}
+                    >
+                      自由强执推演
+                    </button>
                   </div>
                 </div>
-                {dossierOpen ? (
-                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[var(--lb-ink-soft)]" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--lb-ink-soft)]" />
-                )}
-              </button>
-            )}
 
-            {/* 5-Strike OOC Meter when active session in strict_ooc or OOC > 0 */}
-            {active && (active.rule_mode !== "free" || (active.state?.ooc_count ?? 0) > 0) && (
-              <div className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-2.5 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
-                    <ShieldAlert className="h-3 w-3 text-rose-500" />
-                    穿书人设 · OOC 警戒
-                  </span>
-                  <span
-                    className={`sf-tabular rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      (active.state?.ooc_count ?? 0) >= (active.state?.max_ooc || 5)
-                        ? "lb-chip-rose"
-                        : (active.state?.ooc_count ?? 0) >= 3
-                          ? "lb-chip-amber"
-                          : (active.state?.ooc_count ?? 0) > 0
-                            ? "lb-chip-amber"
-                            : "lb-chip-green"
-                    }`}
+                {newMode === "roleplay" && (
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">代入身份</label>
+                    <input
+                      list="sf-walk-chars"
+                      value={newPersona}
+                      onChange={(e) => setNewPersona(e.target.value)}
+                      placeholder="输入或选择角色名"
+                      className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
+                    />
+                    <datalist id="sf-walk-chars">
+                      {chars.map((c) => (
+                        <option key={c.id} value={c.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                )}
+
+                {newMode === "timeline" && events.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">锚定时间线事件</label>
+                    <select
+                      value={newAnchor}
+                      onChange={(e) => setNewAnchor(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
+                    >
+                      <option value="">自由假设起点</option>
+                      {events.map((ev) => (
+                        <option key={ev.id} value={ev.id}>
+                          [{ev.story_time}] {ev.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">关联章节（可选）</label>
+                  <select
+                    value={newChapterId}
+                    onChange={(e) => setNewChapterId(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
                   >
-                    {active.state?.ooc_count ?? 0}/{active.state?.max_ooc || 5} 次
-                  </span>
+                    <option value="">成片/提炼时自动新建章节</option>
+                    {chapters.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        第{c.chapter_number}章 {c.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {Array.from({ length: active.state?.max_ooc || 5 }).map((_, idx) => {
-                    const hits = active.state?.ooc_count ?? 0;
-                    const lit = idx < hits;
-                    return (
+
+                <input
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="剧场场次名（可选）"
+                  className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void createSession()}
+                  className="inline-flex w-full items-center justify-center gap-1 rounded-xl bg-[var(--lb-ai)] py-2 font-semibold text-white hover:bg-[var(--lb-ai-hover)]"
+                >
+                  <Plus className="h-3.5 w-3.5" /> 开启推演场次
+                </button>
+              </div>
+
+              <div className="p-4 space-y-2">
+                <p className="text-[11px] font-semibold text-[var(--lb-ink-soft)]">历史场次 ({sessions.length})</p>
+                {sessions.length === 0 ? (
+                  <p className="text-[11px] text-[var(--lb-ink-soft)]">暂无历史场次</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {sessions.map((s) => (
                       <div
-                        key={idx}
-                        className={`h-1.5 rounded-full transition ${
-                          lit
-                            ? hits >= 4
-                              ? "bg-rose-500"
-                              : "bg-amber-500"
-                            : "bg-[var(--lb-elevated)] border border-[var(--lb-border)]"
+                        key={s.id}
+                        onClick={() => {
+                          setActive(s);
+                          setLeftTab("dossier");
+                          setTargetChapterId(s.chapter_id || chapters[0]?.id || "");
+                          setComposeTargetId(s.chapter_id || "");
+                          setComposedChapter(null);
+                          setComposeStream("");
+                        }}
+                        className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs transition-colors ${
+                          active?.id === s.id
+                            ? "border-[var(--lb-ai-border)] bg-[var(--lb-ai-soft)] text-[var(--lb-ai-ink)]"
+                            : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
                         }`}
-                      />
-                    );
-                  })}
-                </div>
-                {active.state?.npc_awakenings && active.state.npc_awakenings.length > 0 && (
-                  <div className="space-y-1 pt-0.5">
-                    {active.state.npc_awakenings.map((aw) => (
-                      <div key={aw.name} className="lb-chip-rose rounded-lg px-2 py-1 text-[10px] leading-snug">
-                        <span className="font-bold">
-                          {aw.name}（{aw.status}）：
-                        </span>
-                        {aw.note || "已脱离原定剧本自主应对"}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">{s.title}</p>
+                          <p className="text-[11px] text-[var(--lb-ink-muted)]">
+                            {MODE_OPTIONS.find((m) => m.key === s.mode)?.shortLabel} ·{" "}
+                            {s.rule_mode === "free"
+                              ? "自由强执"
+                              : `穿书OOC ${s.state?.ooc_count ?? 0}/${s.state?.max_ooc || 5}`}{" "}
+                            · {Math.ceil(s.messages.length / 2)} 幕
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            await api.deleteWalk(s.id);
+                            if (active?.id === s.id) setActive(null);
+                            await loadAll();
+                          }}
+                          className="p-1 text-[var(--lb-ink-soft)] hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
-            )}
-
-            {/* Chapter & Main/Side Quest Reality Tracker */}
-            {dossierOpen && walkContext && (
-              <div className="space-y-2 border-t border-[var(--lb-border)] pt-2 text-[11px]">
-                <div className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-2.5 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="lb-chip-blue rounded-full px-2 py-0.5 text-[10px] font-semibold">
-                      {walkContext.chapter_number > 0
-                        ? `第 ${walkContext.chapter_number} 章《${walkContext.chapter_title}》`
-                        : "卷内推演锚点"}
-                    </span>
-                    {walkContext.volume_range && (
-                      <span className="text-[10px] text-[var(--lb-ink-soft)]">
-                        {walkContext.volume_title} · {walkContext.volume_range}
-                      </span>
-                    )}
-                  </div>
-                  {walkContext.mainline_goal && (
-                    <p className="text-[10px] leading-relaxed text-[var(--lb-ink-muted)]">
-                      <span className="font-semibold text-[var(--lb-ink)]">主线：</span>
-                      {walkContext.mainline_goal}
-                    </p>
-                  )}
-                  {walkContext.quests.length > 0 && (
-                    <div className="space-y-1 pt-1">
-                      <p className="text-[10px] font-semibold text-[var(--lb-ink-soft)]">
-                        本阶段支线与伏笔真值（防止过期误导）：
-                      </p>
-                      {walkContext.quests.map((q) => {
-                        const st = questStatusMeta(q.status, q.resolved_chapter);
-                        return (
-                          <div
-                            key={q.id || q.title}
-                            className={`rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2 py-1.5 ${
-                              st.muted ? "opacity-65" : ""
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span
-                                className={`font-semibold text-[var(--lb-ink)] ${
-                                  st.muted ? "line-through" : ""
-                                }`}
-                              >
-                                {q.title}
-                              </span>
-                              <span className={`${st.chip} rounded-full px-1.5 py-0.5 text-[9px] font-semibold`}>
-                                {q.status_label || st.label}
-                              </span>
-                            </div>
-                            {(q.note || q.premise) && (
-                              <p className="mt-0.5 line-clamp-2 text-[10px] text-[var(--lb-ink-muted)]">
-                                {q.note || q.premise}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {dossierOpen && personaDossier && (
-              <div className="space-y-2.5 border-t border-[var(--lb-border)] pt-2.5 text-[11px]">
-                {personaDossier.char.personality && (
-                  <p className="leading-relaxed text-[var(--lb-ink-muted)]">
-                    <span className="font-semibold text-[var(--lb-ink)]">性格：</span>
-                    {personaDossier.char.personality}
-                  </p>
-                )}
-                {personaDossier.char.motivation && (
-                  <p className="leading-relaxed text-[var(--lb-ink-muted)]">
-                    <span className="font-semibold text-[var(--lb-ink)]">执念：</span>
-                    {personaDossier.char.motivation}
-                  </p>
-                )}
-
-                <div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
-                    <Package className="h-3 w-3 text-amber-500" /> 随身物品（区分一次性/持久 · 点击调用）
-                  </span>
-                  {(walkContext?.items ?? []).length === 0 && personaDossier.ownedItems.length === 0 ? (
-                    <p className="mt-0.5 text-[10px] text-[var(--lb-ink-soft)]">暂无登记随身器物</p>
-                  ) : walkContext ? (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {walkContext.items.map((it) => {
-                        const usable = it.usable && it.remaining > 0;
-                        const durTag = it.durability === "consumable" ? "一次性" : "持久";
-                        return (
-                          <button
-                            key={it.id}
-                            type="button"
-                            disabled={!active || !usable}
-                            title={`${it.status_label} · ${it.reason || it.description}`}
-                            onClick={() =>
-                              setInput((prev) => `${prev ? `${prev} ` : ""}我取出「${it.name}」，`)
-                            }
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
-                              usable
-                                ? "lb-chip-amber hover:opacity-90 disabled:opacity-50"
-                                : "lb-chip-neutral opacity-60 line-through cursor-not-allowed"
-                            }`}
-                          >
-                            {!usable && <Lock className="h-2.5 w-2.5" />}
-                            <span>{it.name}</span>
-                            <span className="opacity-85">
-                              {usable
-                                ? `(${durTag}${it.remaining > 1 ? `×${it.remaining}` : ""})`
-                                : "(已耗尽)"}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {personaDossier.ownedItems.map((it) => (
-                        <button
-                          key={it.id}
-                          type="button"
-                          disabled={!active}
-                          title={`${it.grade || it.category} · ${it.description}`}
-                          onClick={() =>
-                            setInput((prev) => `${prev ? `${prev} ` : ""}我取出「${it.name}」，`)
-                          }
-                          className="lb-chip-amber rounded-full px-2.5 py-1 text-[10px] font-semibold transition hover:opacity-90 disabled:opacity-50"
-                        >
-                          {it.name}
-                          {it.quantity > 1 ? ` ×${it.quantity}` : ""}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
-                    <Sparkles className="h-3 w-3 text-[#0a59f7]" /> 掌握功法（点击施展）
-                  </span>
-                  {personaDossier.ownedSkills.length === 0 ? (
-                    <p className="mt-0.5 text-[10px] text-[var(--lb-ink-soft)]">暂无登记专属功法</p>
-                  ) : (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {personaDossier.ownedSkills.map((sk) => (
-                        <button
-                          key={sk.id}
-                          type="button"
-                          disabled={!active}
-                          title={`熟练度:${sk.proficiency || "未知"} | 代价:${sk.cost_cooldown || "无"}`}
-                          onClick={() =>
-                            setInput((prev) => `${prev ? `${prev} ` : ""}我运转「${sk.name}」，`)
-                          }
-                          className="lb-chip-blue rounded-full px-2.5 py-1 text-[10px] font-semibold transition hover:opacity-90 disabled:opacity-50"
-                        >
-                          {sk.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {personaDossier.ties.length > 0 && (
-                  <div>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--lb-ink)]">
-                      <Network className="h-3 w-3 text-[var(--lb-ai)]" /> 核心人脉与敌我
-                    </span>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {(walkContext?.ties.length ? walkContext.ties : personaDossier.ties).map((t) => {
-                        const aw = active?.state?.npc_awakenings?.find((a) => a.name === t.other);
-                        return (
-                          <span
-                            key={`${t.other}-${t.label}`}
-                            title={aw ? `觉醒态度：${aw.status} ${aw.note || ""}` : undefined}
-                            className={`${
-                              aw ? "lb-chip-rose" : "lb-chip-neutral"
-                            } rounded-full px-2 py-0.5 text-[10px] font-medium`}
-                          >
-                            {t.other}·{t.label}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="space-y-2.5 rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3 text-xs">
-          <p className="font-semibold text-[var(--lb-ink)]">新建推演剧场</p>
-          <div className="grid grid-cols-3 gap-1">
-            {MODE_OPTIONS.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => setNewMode(m.key)}
-                className={`rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors ${
-                  newMode === m.key
-                    ? "bg-[var(--lb-ai)] text-white"
-                    : "bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-                }`}
-              >
-                {m.shortLabel}
-              </button>
-            ))}
-          </div>
-          <p className="text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
-            {MODE_OPTIONS.find((m) => m.key === newMode)?.desc}
-          </p>
-
-          <div>
-            <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">执行规则（可随时切换）</label>
-            <div className="grid grid-cols-2 gap-1">
-              <button
-                type="button"
-                onClick={() => setNewRuleMode("strict_ooc")}
-                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
-                  newRuleMode === "strict_ooc"
-                    ? "bg-[var(--lb-ai)] text-white"
-                    : "bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] border border-[var(--lb-border)]"
-                }`}
-              >
-                穿书人设 (5次OOC)
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewRuleMode("free")}
-                className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition ${
-                  newRuleMode === "free"
-                    ? "bg-[var(--lb-ai)] text-white"
-                    : "bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] border border-[var(--lb-border)]"
-                }`}
-              >
-                自由强执推演
-              </button>
-            </div>
-          </div>
-
-          {newMode === "roleplay" && (
-            <div>
-              <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">代入身份</label>
-              <input
-                list="sf-walk-chars"
-                value={newPersona}
-                onChange={(e) => setNewPersona(e.target.value)}
-                placeholder="输入或选择角色名"
-                className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
-              />
-              <datalist id="sf-walk-chars">
-                {chars.map((c) => (
-                  <option key={c.id} value={c.name} />
-                ))}
-              </datalist>
-            </div>
+            </>
           )}
-
-          {newMode === "timeline" && events.length > 0 && (
-            <div>
-              <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">锚定时间线事件</label>
-              <select
-                value={newAnchor}
-                onChange={(e) => setNewAnchor(e.target.value)}
-                className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
-              >
-                <option value="">自由假设起点</option>
-                {events.map((ev) => (
-                  <option key={ev.id} value={ev.id}>
-                    [{ev.story_time}] {ev.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">关联章节（可选）</label>
-            <select
-              value={newChapterId}
-              onChange={(e) => setNewChapterId(e.target.value)}
-              className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
-            >
-              <option value="">成片/提炼时自动新建章节</option>
-              {chapters.map((c) => (
-                <option key={c.id} value={c.id}>
-                  第{c.chapter_number}章 {c.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <input
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="剧场场次名（可选）"
-            className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => void createSession()}
-            className="inline-flex w-full items-center justify-center gap-1 rounded-xl bg-[var(--lb-ai)] py-2 font-semibold text-white hover:bg-[var(--lb-ai-hover)]"
-          >
-            <Plus className="h-3.5 w-3.5" /> 开启推演场次
-          </button>
-        </div>
-
-        <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-[var(--lb-ink-soft)]">历史场次 ({sessions.length})</p>
-          {sessions.map((s) => (
-            <div
-              key={s.id}
-              onClick={() => {
-                setActive(s);
-                setTargetChapterId(s.chapter_id || chapters[0]?.id || "");
-                setComposeTargetId(s.chapter_id || "");
-                setComposedChapter(null);
-                setComposeStream("");
-              }}
-              className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs transition-colors ${
-                active?.id === s.id
-                  ? "border-[var(--lb-ai)] bg-[var(--lb-ai-soft)] text-[var(--lb-ai-ink)]"
-                  : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
-              }`}
-            >
-              <div className="min-w-0">
-                <p className="truncate font-semibold">{s.title}</p>
-                <p className="text-[11px] text-[var(--lb-ink-muted)]">
-                  {MODE_OPTIONS.find((m) => m.key === s.mode)?.shortLabel} ·{" "}
-                  {s.rule_mode === "free"
-                    ? "自由强执"
-                    : `穿书OOC ${s.state?.ooc_count ?? 0}/${s.state?.max_ooc || 5}`}{" "}
-                  · {Math.ceil(s.messages.length / 2)} 幕
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  await api.deleteWalk(s.id);
-                  if (active?.id === s.id) setActive(null);
-                  await loadAll();
-                }}
-                className="p-1 text-[var(--lb-ink-soft)] hover:text-rose-400"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
         </div>
       </aside>
       )}
@@ -1055,6 +1120,25 @@ export function WalkPage({ project }: { project: Project | null }) {
             <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--lb-ink-muted)]">
               选择角色身份或时间线锚点开启对戏，随时下达「幕后导演指令」控场或回退重选；聊透之后在右侧点击「一键成片」，直接升华为完整正史章节。
             </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void quickStartCurrentChapter()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lb-ai)] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[var(--lb-ai-hover)]"
+              >
+                <Sparkles className="h-4 w-4" /> 一键开演当前章（代入{chars[0]?.name || "主角"}）
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLeft(true);
+                  setLeftTab("sessions");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] px-4 py-2.5 text-xs font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
+              >
+                自定义开场设置
+              </button>
+            </div>
           </div>
           </>
         ) : (
@@ -1249,7 +1333,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                           )}
                         </div>
                       ))}
-                      <div className="sf-serif border-l-2 border-[var(--lb-ai)] px-5 py-3.5 text-sm leading-relaxed whitespace-pre-wrap text-[var(--lb-ink)]">
+                      <div className="sf-serif px-5 py-4 text-sm leading-relaxed whitespace-pre-wrap text-[var(--lb-ink)]">
                         {m.body}
                       </div>
                     </div>
@@ -1276,7 +1360,7 @@ export function WalkPage({ project }: { project: Project | null }) {
               {streamingText && (
                 <div className="flex justify-start">
                   <div className="w-full max-w-[88%] overflow-hidden rounded-2xl border border-[var(--lb-ai-border)] bg-[var(--lb-surface)] shadow-sm">
-                    <div className="sf-serif border-l-2 border-[var(--lb-ai)] px-5 py-3.5 text-sm leading-relaxed whitespace-pre-wrap text-[var(--lb-ink)]">
+                    <div className="sf-serif px-5 py-4 text-sm leading-relaxed whitespace-pre-wrap text-[var(--lb-ink)]">
                       {streamingText}
                     </div>
                   </div>
@@ -1363,46 +1447,58 @@ export function WalkPage({ project }: { project: Project | null }) {
       {/* Right Workbench: One-Click Finished Prose & Structured Harvest */}
       {showRight && (
       <aside className="flex w-96 shrink-0 flex-col border-l border-[var(--lb-border)] bg-[var(--lb-surface)]">
-        <div className="grid grid-cols-2 border-b border-[var(--lb-border)] p-2 gap-1.5">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--lb-border)] px-3 py-2">
+          <div className="grid flex-1 grid-cols-2 rounded-xl bg-[var(--lb-elevated)] p-0.5 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setRightTab("compose")}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                rightTab === "compose"
+                  ? "bg-[var(--lb-surface)] text-[var(--lb-ai-ink)] shadow-xs"
+                  : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+              }`}
+            >
+              <Feather className="h-3.5 w-3.5" /> 一键成片
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightTab("harvest")}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                rightTab === "harvest"
+                  ? "bg-[var(--lb-surface)] text-[var(--lb-ai-ink)] shadow-xs"
+                  : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+              }`}
+            >
+              <PackageCheck className="h-3.5 w-3.5" /> 提炼设定
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setRightTab("compose")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-              rightTab === "compose"
-                ? "bg-[var(--lb-ai)] text-white"
-                : "text-[var(--lb-ink-muted)] hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
-            }`}
+            onClick={() => setShowRight(false)}
+            title="收起右侧栏"
+            className="rounded-lg p-1.5 text-[var(--lb-ink-soft)] transition hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
           >
-            <Feather className="h-3.5 w-3.5" /> 一键成片
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightTab("harvest")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-              rightTab === "harvest"
-                ? "bg-[var(--lb-ai)] text-white"
-                : "text-[var(--lb-ink-muted)] hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
-            }`}
-          >
-            <PackageCheck className="h-3.5 w-3.5" /> 提炼设定
+            <PanelRightClose className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+        <div className="flex-1 overflow-y-auto divide-y divide-[var(--lb-border)] text-xs">
           {rightTab === "compose" ? (
             <>
-              <div className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3 space-y-2.5">
-                <p className="font-semibold text-[var(--lb-ink)]">从入戏实录直出完整章节正文</p>
-                <p className="text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
-                  AI 将把左侧你亲历演出的对白、动作、物证与转折无痕转为小说成片，并严格校准全书视角与文风。
-                </p>
+              <div className="p-4 space-y-3">
+                <div>
+                  <p className="font-semibold text-[var(--lb-ink)]">从入戏实录直出完整章节正文</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[var(--lb-ink-muted)]">
+                    AI 将把左侧你亲历演出的对白、动作、物证与转折无痕转为小说成片，并严格校准全书视角与文风。
+                  </p>
+                </div>
 
                 <div>
                   <label className="mb-1 block text-[11px] text-[var(--lb-ink-soft)]">落地目标章节</label>
                   <select
                     value={composeTargetId}
                     onChange={(e) => setComposeTargetId(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
+                    className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
                   >
                     <option value="">自动新建下一章并写入草稿</option>
                     {chapters.map((c) => (
@@ -1418,7 +1514,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                     value={composeTitle}
                     onChange={(e) => setComposeTitle(e.target.value)}
                     placeholder={active?.title ? `新章标题（默认：${active.title}）` : "新章标题"}
-                    className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
+                    className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
                   />
                 )}
 
@@ -1434,7 +1530,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                           className={`sf-tabular flex-1 rounded-lg border py-1 text-[11px] font-medium ${
                             composeWords === w
                               ? "border-[var(--lb-ai)] bg-[var(--lb-ai-soft)] text-[var(--lb-ai-ink)]"
-                              : "border-[var(--lb-border)] bg-[var(--lb-surface)] text-[var(--lb-ink-muted)]"
+                              : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)]"
                           }`}
                         >
                           {w}
@@ -1447,9 +1543,10 @@ export function WalkPage({ project }: { project: Project | null }) {
                     <select
                       value={composePOV}
                       onChange={(e) => setComposePOV(e.target.value)}
-                      className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2 py-1 text-[11px] text-[var(--lb-ink)]"
+                      title={`作品默认视角：${project.pov || "默认"}`}
+                      className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2 py-1 text-[11px] text-[var(--lb-ink)]"
                     >
-                      <option value="">跟随作品（{project.pov || "默认"}）</option>
+                      <option value="">跟随作品默认</option>
                       <option value="第三人称有限">第三人称有限</option>
                       <option value="第一人称">第一人称</option>
                       <option value="第三人称全知">第三人称全知</option>
@@ -1462,7 +1559,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                   value={composeInstruction}
                   onChange={(e) => setComposeInstruction(e.target.value)}
                   placeholder="附加成片要求（可选：例如保留某句台词、放慢末尾交锋）"
-                  className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
                 />
 
                 {composing ? (
@@ -1487,16 +1584,16 @@ export function WalkPage({ project }: { project: Project | null }) {
               </div>
 
               {composeError && (
-                <div className="space-y-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
-                  <div className="flex items-start gap-2 font-semibold text-rose-200">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <div className="p-4 space-y-2">
+                  <div className="lb-chip-rose flex items-start gap-2 rounded-xl px-3 py-2 text-xs font-semibold">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>成片生成失败：{composeError}</span>
                   </div>
                   <button
                     type="button"
                     disabled={composing || busy}
                     onClick={() => void runCompose()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-700"
                   >
                     <RotateCcw className="h-3 w-3" /> 重新尝试成片
                   </button>
@@ -1504,7 +1601,7 @@ export function WalkPage({ project }: { project: Project | null }) {
               )}
 
               {(composeThinking || composeStream || composedChapter) && (
-                <div className="space-y-2 rounded-xl border border-[var(--lb-ai-border)] bg-[var(--lb-elevated)] p-3">
+                <div className="p-4 space-y-2.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-semibold text-[var(--lb-ai-ink)]">
                       {composing ? "成片实时流式输出中..." : "成片正文预览"}
@@ -1518,7 +1615,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                       已思考 {composeThinking.length} 字，正在组织正史叙事...
                     </p>
                   )}
-                  <div className="sf-serif max-h-72 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] p-3 text-xs leading-relaxed text-[var(--lb-ink)]">
+                  <div className="sf-serif max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3 text-xs leading-relaxed text-[var(--lb-ink)]">
                     {composeStream}
                   </div>
                   {composedChapter && (
@@ -1537,7 +1634,7 @@ export function WalkPage({ project }: { project: Project | null }) {
               )}
             </>
           ) : (
-            <>
+            <div className="p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-semibold text-[var(--lb-ink)]">沉淀细节 → 设定与大纲</h3>
@@ -1554,8 +1651,8 @@ export function WalkPage({ project }: { project: Project | null }) {
               </div>
 
               {active?.harvest ? (
-                <div className="space-y-3 text-xs">
-                  <div className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3">
+                <div className="divide-y divide-[var(--lb-border)] text-xs">
+                  <div className="py-2.5 first:pt-0">
                     <p className="mb-1 font-semibold text-[var(--lb-ink)]">提炼出的新设定</p>
                     <p className="sf-tabular text-[var(--lb-ink-muted)]">
                       铁律 {active.harvest.world_rules?.length ?? 0} · 人物 {active.harvest.characters?.length ?? 0} · 物品{" "}
@@ -1565,14 +1662,14 @@ export function WalkPage({ project }: { project: Project | null }) {
                     </p>
                   </div>
 
-                  <div>
-                    <p className="mb-1 font-semibold text-[var(--lb-ink)]">提炼的章节执行单 (Memo)</p>
+                  <div className="py-2.5">
+                    <p className="mb-1.5 font-semibold text-[var(--lb-ink)]">提炼的章节执行单 (Memo)</p>
                     <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3 leading-relaxed text-[var(--lb-ink)]">
                       {active.harvest.chapter_memo || "（未生成 Memo）"}
                     </div>
                   </div>
 
-                  <div className="space-y-2 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3">
+                  <div className="pt-2.5 space-y-2.5">
                     <label className="flex cursor-pointer items-center gap-2 text-[var(--lb-ink)]">
                       <input
                         type="checkbox"
@@ -1596,7 +1693,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                       <select
                         value={targetChapterId}
                         onChange={(e) => setTargetChapterId(e.target.value)}
-                        className="w-full rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
+                        className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs text-[var(--lb-ink)]"
                       >
                         <option value="">自动新建下一章并写入 Memo</option>
                         {chapters.map((c) => (
@@ -1612,7 +1709,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                         type="button"
                         disabled={busy}
                         onClick={() => void applyHarvestAndGo(false)}
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] py-2 font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
+                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] py-2 font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
                       >
                         <Check className="h-3.5 w-3.5" /> 仅写入入库
                       </button>
@@ -1632,7 +1729,7 @@ export function WalkPage({ project }: { project: Project | null }) {
                   聊出满意转折后，可切回「一键成片」直接写正文，或点右上角「提炼沉淀」先抽取人物、物品、关系与章节 Memo 入库。
                 </div>
               )}
-            </>
+            </div>
           )}
         </div>
       </aside>

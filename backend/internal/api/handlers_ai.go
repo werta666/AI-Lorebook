@@ -179,6 +179,39 @@ func (s *Server) handleAIInlineSSE(w http.ResponseWriter, r *http.Request) {
 	writeSSEEvent(w, flusher, "done", map[string]string{"text": rewritten})
 }
 
+func (s *Server) handleAIContinueSSE(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PrefixText  string `json:"prefix_text"`
+		SuffixText  string `json:"suffix_text"`
+		Instruction string `json:"instruction"`
+		TargetWords int    `json:"target_words"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, _ := w.(http.Flusher)
+
+	cont, err := s.orch.RunContinueStream(r.Context(), r.PathValue("id"), req.PrefixText, req.SuffixText, req.Instruction, req.TargetWords, llm.StreamCallbacks{
+		OnDelta: func(delta string) error {
+			writeSSEEvent(w, flusher, "delta", map[string]string{"text": delta})
+			return nil
+		},
+		OnThinking: func(think string) error {
+			writeSSEEvent(w, flusher, "thinking", map[string]string{"text": think})
+			return nil
+		},
+	})
+	if err != nil {
+		writeSSEEvent(w, flusher, "error", map[string]string{"error": err.Error()})
+		return
+	}
+	writeSSEEvent(w, flusher, "done", map[string]string{"text": cont})
+}
+
 func (s *Server) handleAISettle(w http.ResponseWriter, r *http.Request) {
 	ch, err := s.orch.RunSettler(r.Context(), r.PathValue("id"))
 	if err != nil {

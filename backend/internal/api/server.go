@@ -106,6 +106,7 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("POST /api/chapters/{id}/ai/audit", s.handleAIAudit)
 	m.HandleFunc("POST /api/chapters/{id}/ai/revise", s.handleAIReviseSSE)
 	m.HandleFunc("POST /api/chapters/{id}/ai/inline", s.handleAIInlineSSE)
+	m.HandleFunc("POST /api/chapters/{id}/ai/continue", s.handleAIContinueSSE)
 	m.HandleFunc("POST /api/chapters/{id}/ai/settle", s.handleAISettle)
 	m.HandleFunc("POST /api/chapters/{id}/commit", s.handleCommitChapter)
 	m.HandleFunc("POST /api/projects/{id}/ai/autopilot", s.handleAIAutopilotSSE)
@@ -118,6 +119,7 @@ func (s *Server) registerRoutes() {
 	// Manuscript & JSON Backup Import
 	m.HandleFunc("POST /api/projects/{id}/import-manuscript", s.handleImportManuscript)
 	m.HandleFunc("POST /api/projects/import-json", s.handleImportProjectJSON)
+	m.HandleFunc("POST /api/projects/seed-demo", s.handleSeedDemoProject)
 
 	// Settings, Prompts, Usage, Export
 	m.HandleFunc("GET /api/providers", s.handleListProviders)

@@ -239,3 +239,32 @@ func TestTopologyAndWalkSessions(t *testing.T) {
 		t.Fatalf("delete walk: %v", err)
 	}
 }
+
+func TestSeedDemoProject(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, false)
+
+	proj, err := s.SeedDemoProject(ctx)
+	if err != nil {
+		t.Fatalf("SeedDemoProject: %v", err)
+	}
+	if proj.ID == "" || proj.Title == "" {
+		t.Fatalf("expected non-empty demo project, got %+v", proj)
+	}
+	rules, _ := s.ListWorldRules(ctx, proj.ID)
+	chars, _ := s.ListCharacters(ctx, proj.ID)
+	items, _ := s.ListItems(ctx, proj.ID)
+	skills, _ := s.ListSkills(ctx, proj.ID)
+	hooks, _ := s.ListPlotHooks(ctx, proj.ID)
+	rels, _ := s.ListRelations(ctx, proj.ID)
+	chaps, _ := s.ListChapters(ctx, proj.ID)
+	walks, _ := s.ListWalkSessions(ctx, proj.ID)
+
+	if len(rules) < 3 || len(chars) != 5 || len(items) != 4 || len(skills) != 3 || len(hooks) != 4 || len(rels) < 5 || len(chaps) != 3 || len(walks) != 1 {
+		t.Fatalf("unexpected counts: rules=%d chars=%d items=%d skills=%d hooks=%d rels=%d chaps=%d walks=%d",
+			len(rules), len(chars), len(items), len(skills), len(hooks), len(rels), len(chaps), len(walks))
+	}
+	if chaps[0].Status != "committed" {
+		t.Fatalf("expected Ch.1 committed, got %q", chaps[0].Status)
+	}
+}

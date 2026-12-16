@@ -338,3 +338,83 @@ func (o *Orchestrator) RunSettler(ctx context.Context, chapterID string) (model.
 	}
 	return o.store.SaveChapterPendingDiff(ctx, chapterID, diff)
 }
+
+// RunContinueStream streams natural prose continuation starting at the editor cursor
+// without overwriting existing chapter draft content in the database.
+func (o *Orchestrator) RunContinueStream(ctx context.Context, chapterID, prefixText, suffixText, instruction string, targetWords int, cb llm.StreamCallbacks) (string, error) {
+	ch, err := o.store.GetChapter(ctx, chapterID)
+	if err != nil {
+		return "", err
+	}
+	if targetWords <= 0 {
+		targetWords = 350
+	} else if targetWords < 150 {
+		targetWords = 150
+	} else if targetWords > 800 {
+		targetWords = 800
+	}
+
+	prefixTail := tailRunes(prefixText, 1200)
+	suffixHead := headRunes(suffixText, 240)
+	if strings.TrimSpace(prefixTail) == "" && strings.TrimSpace(ch.Outline) == "" && strings.TrimSpace(ch.Memo) == "" {
+		return "", fmt.Errorf("请先在光标前写几句话或补充章纲，再使用局部续写")
+	}
+
+	inlineCtx, err := prompt.BuildInlineContext(ctx, o.store, chapterID, prefixTail)
+	if err != nil {
+		return "", err
+	}
+
+	sysPrompt := "你是长篇小说正文局部续写助手。请严格紧接「光标前正文」的最后一句自然往下续写规定字数，严禁重复或改写前文最后一句，严禁输出章节标题、注解、引号包裹或多余解释；若提供了「光标后已有下文」，须在结尾自然过渡衔接且不重复后文内容。"
+
+	var userMsg strings.Builder
+	userMsg.WriteString(inlineCtx)
+	fmt.Fprintf(&userMsg, "\n# 本章锚点\n- 第 %d 章《%s》\n", ch.ChapterNumber, ch.Title)
+	if strings.TrimSpace(ch.Outline) != "" {
+		fmt.Fprintf(&userMsg, "- 章纲：%s\n", strings.TrimSpace(ch.Outline))
+	}
+	if strings.TrimSpace(ch.Memo) != "" {
+		fmt.Fprintf(&userMsg, "- 章节执行单节选：%s\n", headRunes(strings.TrimSpace(ch.Memo), 400))
+	}
+	fmt.Fprintf(&userMsg, "- 目标续写字数：约 %d 字\n", targetWords)
+	if strings.TrimSpace(instruction) != "" {
+		fmt.Fprintf(&userMsg, "- 作者即时指令：%s\n", strings.TrimSpace(instruction))
+	}
+	if strings.TrimSpace(prefixTail) != "" {
+		fmt.Fprintf(&userMsg, "\n# 光标前正文\n%s\n", prefixTail)
+	}
+	if strings.TrimSpace(suffixHead) != "" {
+		fmt.Fprintf(&userMsg, "\n# 光标后已有下文（供衔接参考，勿重复）\n%s\n", suffixHead)
+	}
+	userMsg.WriteString("\n请直接输出续写正文：")
+
+	res, err := o.router.StreamRoleWithCallbacks(ctx, ch.ProjectID, ch.ID, "writer", sysPrompt, []llm.Message{
+		{Role: "user", Content: userMsg.String()},
+	}, cb)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(res.Content, " \t"), nil
+}
+
+func tailRunes(s string, max int) string {
+	if max <= 0 || s == "" {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[len(r)-max:])
+}
+
+func headRunes(s string, max int) string {
+	if max <= 0 || s == "" {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}

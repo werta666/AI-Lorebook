@@ -145,6 +145,7 @@ export async function postSSE<T = Chapter>(
 export const api = {
   // Projects
   listProjects: () => request<Project[]>("/api/projects"),
+  seedDemoProject: () => request<Project>("/api/projects/seed-demo", { method: "POST", body: "{}" }),
   createProject: (data: Partial<Project>) =>
     request<Project>("/api/projects", { method: "POST", body: JSON.stringify(data) }),
   updateProject: (id: string, data: Partial<Project>) =>

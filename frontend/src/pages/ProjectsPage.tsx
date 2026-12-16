@@ -138,7 +138,17 @@ export function ProjectsPage({
   const [draftTab, setDraftTab] = useState<DraftPreviewTab>("rules");
   const [styleCloneTarget, setStyleCloneTarget] = useState<Project | null>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [hasProviders, setHasProviders] = useState<boolean | null>(null);
+  const [dismissProviderTip, setDismissProviderTip] = useState(false);
+  const [seedingDemo, setSeedingDemo] = useState(false);
   const downloadMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    api
+      .listProviders()
+      .then((list) => setHasProviders(list.length > 0))
+      .catch(() => setHasProviders(null));
+  }, []);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -265,6 +275,20 @@ export function ProjectsPage({
     }
   };
 
+  const handleSeedDemo = async () => {
+    setSeedingDemo(true);
+    try {
+      const demo = await api.seedDemoProject();
+      setProjectId(demo.id);
+      await onRefresh();
+      notify("已载入示例书《青冥录》，可直接体验设定圣经、拓扑、入戏与写作台", "success");
+    } catch (e) {
+      notify((e as Error).message, "error");
+    } finally {
+      setSeedingDemo(false);
+    }
+  };
+
   const openTemplateCreate = (tpl?: (typeof GENRE_TEMPLATES)[number]) => {
     setEditing({
       title: "",
@@ -375,6 +399,19 @@ export function ProjectsPage({
             <Wand2 className="h-3.5 w-3.5" /> 文风 / 拆书
           </button>
 
+          {!projects.some((p) => p.title.includes("青冥录")) && (
+            <button
+              type="button"
+              disabled={seedingDemo}
+              onClick={() => void handleSeedDemo()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--lb-border)] bg-[var(--lb-surface)] px-4 py-2 text-xs font-medium text-[var(--lb-ink)] transition hover:border-[var(--lb-ai-border)] disabled:opacity-50"
+              title="一键载入包含世界规则、人物关系与入戏场次的完整示例作品《青冥录》"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--lb-ai)]" />
+              {seedingDemo ? "载入中..." : "载入示例书"}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => openTemplateCreate()}
@@ -384,6 +421,34 @@ export function ProjectsPage({
           </button>
         </div>
       </header>
+
+      {/* No-Provider Onboarding Strip */}
+      {hasProviders === false && !dismissProviderTip && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--lb-ai-border)] bg-[var(--lb-surface)] px-5 py-3.5">
+          <div className="flex items-center gap-2.5 text-xs text-[var(--lb-ink)]">
+            <span className="lb-chip-blue rounded-full px-2.5 py-0.5 font-semibold">新手提示</span>
+            <span>
+              尚未配置 AI 模型服务商 — 接入 DeepSeek / OpenAI / 本地 Ollama 后即可启用智能构筑、入戏与流式写作
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("settings")}
+              className="inline-flex items-center gap-1 rounded-xl bg-[var(--lb-ai)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--lb-ai-hover)]"
+            >
+              前往配置模型 <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissProviderTip(true)}
+              className="rounded-lg px-2 py-1 text-xs text-[var(--lb-ink-soft)] hover:text-[var(--lb-ink)]"
+            >
+              稍后再说
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* New Book Onboarding Banner */}
       {guideProject && (
@@ -466,13 +531,24 @@ export function ProjectsPage({
           title="书架尚无作品"
           desc="点击右上角「立项新作品」或直接选用下方创作框架，30 秒即可开启结构化长篇创作。"
           action={
-            <button
-              type="button"
-              onClick={() => openTemplateCreate()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--lb-ai)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--lb-ai-hover)]"
-            >
-              <Plus className="h-4 w-4" /> 立项第一本书
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => openTemplateCreate()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--lb-ai)] px-5 py-2.5 text-sm font-medium text-white hover:bg-[var(--lb-ai-hover)]"
+              >
+                <Plus className="h-4 w-4" /> 立项第一本书
+              </button>
+              <button
+                type="button"
+                disabled={seedingDemo}
+                onClick={() => void handleSeedDemo()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--lb-border)] bg-[var(--lb-surface)] px-5 py-2.5 text-sm font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)] disabled:opacity-50"
+              >
+                <Sparkles className="h-4 w-4 text-[var(--lb-ai)]" />
+                {seedingDemo ? "正在载入示例..." : "载入示例书《青冥录》"}
+              </button>
+            </div>
           }
         />
       ) : (

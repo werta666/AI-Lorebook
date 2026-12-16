@@ -23,18 +23,19 @@ const THEME_OPTIONS: { key: UiTheme; label: string; swatch: string }[] = [
 const NAV_ITEMS: {
   key: TabKey;
   label: string;
+  short: string;
   hint: string;
   needsProject?: boolean;
   icon: typeof BookOpen;
 }[] = [
-  { key: "projects", label: "作品书架", hint: "立项引导与典藏概览", icon: BookOpen },
-  { key: "bible", label: "设定圣经", hint: "人物 · 势力 · 物品 · 伏笔", needsProject: true, icon: Database },
-  { key: "topology", label: "关系拓扑", hint: "实体网络与关系矩阵", needsProject: true, icon: Network },
-  { key: "outline", label: "卷纲章纲", hint: "故事节拍与切片绑定", needsProject: true, icon: ListTree },
-  { key: "logic", label: "逻辑树", hint: "因果脉络与章节生成进度", needsProject: true, icon: GitFork },
-  { key: "walk", label: "入戏推演", hint: "代入世界 / 时间线 / 采风", needsProject: true, icon: Compass },
-  { key: "studio", label: "沉浸写作台", hint: "低眩光稿纸与 AI 精修", needsProject: true, icon: Feather },
-  { key: "settings", label: "系统设置", hint: "模型 · 词库 · 提示词 · 导出", icon: Sliders },
+  { key: "projects", label: "作品书架", short: "书架", hint: "立项引导与典藏概览", icon: BookOpen },
+  { key: "bible", label: "设定圣经", short: "圣经", hint: "人物 · 势力 · 物品 · 伏笔", needsProject: true, icon: Database },
+  { key: "topology", label: "关系拓扑", short: "拓扑", hint: "实体网络与关系矩阵", needsProject: true, icon: Network },
+  { key: "outline", label: "卷纲章纲", short: "卷纲", hint: "故事节拍与切片绑定", needsProject: true, icon: ListTree },
+  { key: "logic", label: "逻辑树", short: "逻辑", hint: "因果脉络与章节生成进度", needsProject: true, icon: GitFork },
+  { key: "walk", label: "入戏推演", short: "入戏", hint: "代入世界 / 时间线 / 采风", needsProject: true, icon: Compass },
+  { key: "studio", label: "沉浸写作台", short: "写作", hint: "低眩光稿纸与 AI 精修", needsProject: true, icon: Feather },
+  { key: "settings", label: "系统设置", short: "设置", hint: "模型 · 词库 · 提示词 · 导出", icon: Sliders },
 ];
 
 export function FloatingNav({ projects }: { projects: Project[] }) {
@@ -86,6 +87,9 @@ export function FloatingNav({ projects }: { projects: Project[] }) {
           >
             <span className="absolute top-3.5 left-0 h-4 w-[3px] rounded-r-full bg-[var(--lb-ai)] transition-all duration-200 group-hover:h-6" />
             <ActiveIcon className="h-4.5 w-4.5 text-[var(--lb-ai)] transition-transform duration-150 group-hover:scale-105" />
+            <span className="text-[10px] font-semibold leading-none text-[var(--lb-ink)]">
+              {activeItem.short}
+            </span>
             <span className="h-px w-3.5 bg-[var(--lb-border)]" />
             <ChevronsUpDown className="h-3.5 w-3.5 text-[var(--lb-ink-soft)] transition-colors group-hover:text-[var(--lb-ai)]" />
           </button>

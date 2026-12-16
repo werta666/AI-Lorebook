@@ -175,3 +175,69 @@ func TestExtractJSONStripsThinkTags(t *testing.T) {
 		t.Fatalf("ExtractJSON failed on <think> wrapped output: err=%v out=%+v", err, out)
 	}
 }
+
+func TestRunContinueStreamWithMockLLM(t *testing.T) {
+	ctx := context.Background()
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	s := store.New(conn)
+
+	var seenPrompt string
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		for _, m := range req.Messages {
+			if m.Role == "user" {
+				seenPrompt = m.Content
+			}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"delta": map[string]any{"content": "门槛外的铜铃却忽然停了声响。"}}},
+		})
+		usageChunk, _ := json.Marshal(map[string]any{
+			"choices": []any{},
+			"usage":   map[string]int{"prompt_tokens": 50, "completion_tokens": 18},
+		})
+		_, _ = w.Write([]byte("data: " + string(chunk) + "\n\n"))
+		_, _ = w.Write([]byte("data: " + string(usageChunk) + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer mockServer.Close()
+
+	_, _ = s.CreateProvider(ctx, model.LLMProvider{
+		Name: "Mock", APIFormat: "openai_chat", BaseURL: mockServer.URL, APIKey: "sk-x", Models: []string{"m1"}, IsDefault: true,
+	})
+	proj, _ := s.CreateProject(ctx, model.Project{Title: "续写测试", Genre: "玄幻"})
+	ch, _ := s.CreateChapter(ctx, model.Chapter{
+		ProjectID: proj.ID, Title: "第一章", Outline: "夜探旧阁", DraftContent: "原有草稿内容。",
+	})
+	orch := agent.NewOrchestrator(s, llm.NewRouter(s, llm.NewClient()))
+
+	var streamed strings.Builder
+	cont, err := orch.RunContinueStream(ctx, ch.ID, "沈砚推开半掩的木门，", "远处灯火明灭。", "压低节奏", 300, llm.StreamCallbacks{
+		OnDelta: func(d string) error { streamed.WriteString(d); return nil },
+	})
+	if err != nil {
+		t.Fatalf("RunContinueStream: %v", err)
+	}
+	if cont != "门槛外的铜铃却忽然停了声响。" || streamed.String() != cont {
+		t.Fatalf("unexpected cont=%q streamed=%q", cont, streamed.String())
+	}
+	if !strings.Contains(seenPrompt, "光标前正文") || !strings.Contains(seenPrompt, "光标后已有下文") {
+		t.Fatalf("expected prefix and suffix in prompt: %q", seenPrompt)
+	}
+	// Must not overwrite stored draft_content in DB
+	stored, _ := s.GetChapter(ctx, ch.ID)
+	if stored.DraftContent != "原有草稿内容。" {
+		t.Fatalf("expected stored draft untouched, got %q", stored.DraftContent)
+	}
+}

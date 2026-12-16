@@ -433,6 +433,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
   const [showInferred, setShowInferred] = useState(false);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [egoFocusOnly, setEgoFocusOnly] = useState(false);
   const [listFilter, setListFilter] = useState<"all" | "explicit" | "inferred">("all");
 
   // New explicit edge form state
@@ -467,8 +468,13 @@ export function TopologyPage({ project }: { project: Project | null }) {
 
   useEffect(() => {
     setSelectedNodeId(null);
+    setEgoFocusOnly(false);
     loadGraph();
   }, [loadGraph]);
+
+  useEffect(() => {
+    if (!selectedNodeId) setEgoFocusOnly(false);
+  }, [selectedNodeId]);
 
   const nodeMap = useMemo(() => {
     const map = new Map<string, TopologyNode>();
@@ -523,11 +529,21 @@ export function TopologyPage({ project }: { project: Project | null }) {
     return set;
   }, [selectedNodeId, visibleEdges]);
 
+  const displayedNodes = useMemo(() => {
+    if (!egoFocusOnly || !selectedNodeId) return visibleNodes;
+    return visibleNodes.filter((n) => connectedToSelected.has(n.id));
+  }, [egoFocusOnly, selectedNodeId, visibleNodes, connectedToSelected]);
+
+  const displayedEdges = useMemo(() => {
+    if (!egoFocusOnly || !selectedNodeId) return visibleEdges;
+    return visibleEdges.filter((e) => e.source_id === selectedNodeId || e.target_id === selectedNodeId);
+  }, [egoFocusOnly, selectedNodeId, visibleEdges]);
+
   // Sync React Flow nodes & edges whenever graph, layout, filter, or selection changes
   useEffect(() => {
-    const positions = computePositions(visibleNodes, visibleEdges, layoutMode, selectedNodeId);
+    const positions = computePositions(displayedNodes, displayedEdges, layoutMode, selectedNodeId);
 
-    const nextNodes: Node<LoreNodeData>[] = visibleNodes.map((n) => ({
+    const nextNodes: Node<LoreNodeData>[] = displayedNodes.map((n) => ({
       id: n.id,
       type: "loreNode",
       position: positions[n.id] ?? { x: 0, y: 0 },
@@ -539,7 +555,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
       },
     }));
 
-    const nextEdges: Edge<LoreEdgeData>[] = visibleEdges.map((e) => {
+    const nextEdges: Edge<LoreEdgeData>[] = displayedEdges.map((e) => {
       const touchesSelected = Boolean(
         selectedNodeId && (e.source_id === selectedNodeId || e.target_id === selectedNodeId),
       );
@@ -567,8 +583,8 @@ export function TopologyPage({ project }: { project: Project | null }) {
     setRfNodes(nextNodes);
     setRfEdges(nextEdges);
   }, [
-    visibleNodes,
-    visibleEdges,
+    displayedNodes,
+    displayedEdges,
     layoutMode,
     selectedNodeId,
     connectedToSelected,
@@ -868,6 +884,22 @@ export function TopologyPage({ project }: { project: Project | null }) {
                 <Tag className="w-3.5 h-3.5" />
                 {showAllLabels ? "全部边标签" : "智能边标签"}
               </button>
+
+              {selectedNodeId && (
+                <button
+                  type="button"
+                  onClick={() => setEgoFocusOnly((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
+                    egoFocusOnly
+                      ? "lb-chip-blue"
+                      : "border-[var(--lb-border)] bg-[var(--lb-surface)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                  }`}
+                  title="仅显示选中实体的 1 跳直接关联节点，排除大网络连线干扰"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  {egoFocusOnly ? "显示全网" : "仅看 1 跳关联"}
+                </button>
+              )}
             </>
           )}
 
@@ -1183,7 +1215,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
                       {selectedNode.label}
                     </h3>
                     {selectedNode.subtitle && (
-                      <p className="text-xs text-slate-500 mt-0.5">{selectedNode.subtitle}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">{localizeLoreText(selectedNode.subtitle)}</p>
                     )}
                   </div>
                   <button
@@ -1353,7 +1385,7 @@ export function TopologyPage({ project }: { project: Project | null }) {
             <button
               type="submit"
               disabled={savingEdge}
-              className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium disabled:opacity-50 transition"
+              className="w-full py-2 rounded-lg bg-[var(--lb-ai)] hover:bg-[var(--lb-ai-hover)] text-white text-xs font-medium disabled:opacity-50 transition"
             >
               {savingEdge ? "保存中..." : "添加关系边"}
             </button>

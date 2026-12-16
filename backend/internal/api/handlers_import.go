@@ -40,3 +40,12 @@ func (s *Server) handleImportProjectJSON(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusCreated, proj)
 }
+
+func (s *Server) handleSeedDemoProject(w http.ResponseWriter, r *http.Request) {
+	proj, err := s.store.SeedDemoProject(r.Context())
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, proj)
+}
