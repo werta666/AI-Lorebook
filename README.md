@@ -51,27 +51,37 @@
 
 ## 界面预览
 
-以下截图均来自内置示例作品 **《青冥录》**（东方仙侠悬疑），采用 **雅川瓷白（Linen）** 浅色主题实拍：
+以下截图均来自内置示例作品 **《青冥录》**（东方仙侠悬疑），展示核心创作闭环与曜石黑高精度工作台：
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/01-studio.png" alt="沉浸式写作台" /><br />
-      <sub><b>沉浸写作台</b> · 切片绑定、双侧栏收纳聚焦与流式写作</sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/01.png" alt="沉浸写作台" width="100%" /><br />
+      <sub><b>沉浸写作台</b> · 三栏联动写作，实时注入真值并执行双维体检</sub>
     </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/02-walk.png" alt="双模式入戏推演" /><br />
-      <sub><b>入戏推演</b> · 人物随身道具（一次性 / 持久）、功法与本章任务真值 HUD</sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/02.png" alt="沉浸入戏推演" width="100%" /><br />
+      <sub><b>沉浸入戏推演</b> · 代入角色实时飙戏防 OOC，实录一键直出正史</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/03-logic-tree.png" alt="全书逻辑树" /><br />
-      <sub><b>全书逻辑树</b> · 分卷不可逆转折、章节进度与伏笔链挂接</sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/03.png" alt="全书因果逻辑树" width="100%" /><br />
+      <sub><b>全书因果逻辑树</b> · 从卷纲、章节到伏笔链，横向追踪全书因果进度</sub>
     </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/04-topology.png" alt="实体关系拓扑图" /><br />
-      <sub><b>关系拓扑图</b> · 分层泳道 / 星云放射 / AI 挖掘隐含关系</sub>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/04.png" alt="五维关系拓扑图" width="100%" /><br />
+      <sub><b>五维关系拓扑图</b> · 分层泳道统览人物、物品、技能、伏笔与时间线</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/05.png" alt="结构化设定圣经" width="100%" /><br />
+      <sub><b>结构化设定圣经</b> · 垂直因果时间轴追踪事件节点与出场角色关联</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/screenshots/06.png" alt="作品书架与立项模板" width="100%" /><br />
+      <sub><b>作品书架</b> · 精装封面总览、多格式导出与灵感开书模板</sub>
     </td>
   </tr>
 </table>
