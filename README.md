@@ -10,7 +10,7 @@
 [![Export](https://img.shields.io/badge/Export-EPUB%203%20%2F%20DOCX%20%2F%20MD%20%2F%20JSON-10B981?style=flat-square)](backend/internal/export/export.go)
 [![BYOK](https://img.shields.io/badge/LLM-OpenAI%20%2F%20Anthropic%20%2F%20DeepSeek%20%2F%20Ollama-F59E0B?style=flat-square)](backend/internal/llm/client.go)
 
-[核心亮点](#核心亮点) · [工作流架构](#工作流架构) · [四大王牌特色](#四大王牌特色) · [八大核心模块](#八大核心模块) · [多-agent-协作与防吃书机制](#多-agent-协作与防吃书机制) · [快速开始](#快速开始) · [项目结构](#项目结构)
+[核心亮点](#核心亮点) · [界面预览](#界面预览) · [工作流架构](#工作流架构) · [四大王牌特色](#四大王牌特色) · [八大核心模块](#八大核心模块) · [多-agent-协作与防吃书机制](#多-agent-协作与防吃书机制) · [快速开始](#快速开始) · [项目结构](#项目结构)
 
 </div>
 
@@ -46,6 +46,35 @@
 | **正文高频“空气仿佛凝固”AI 腔** | **Trie 字典树毫秒敏感词扫描 + 可配置去 AI 味体检** + **6 路划词定点微调 + 逐段 LCS Diff 合并** |
 | **多版本对比来回覆盖原稿** | **后台异步并发抽卡（2–3 路走向） + 右下角悬浮球通知 + 写作台原稿纸大屏切换** |
 | **写完无法直接拿去排版或备份** | **纯 Go 零外部依赖** 直出标准 **EPUB 3** 电子书、**Word (.docx)**、Markdown、TXT 及全套 JSON 备份 |
+
+---
+
+## 界面预览
+
+以下截图均来自内置示例作品 **《青冥录》**（东方仙侠悬疑），采用 **雅川瓷白（Linen）** 浅色主题实拍：
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/01-studio.png" alt="沉浸式写作台" /><br />
+      <sub><b>沉浸写作台</b> · 切片绑定、双侧栏收纳聚焦与流式写作</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/02-walk.png" alt="双模式入戏推演" /><br />
+      <sub><b>入戏推演</b> · 人物随身道具（一次性 / 持久）、功法与本章任务真值 HUD</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/03-logic-tree.png" alt="全书逻辑树" /><br />
+      <sub><b>全书逻辑树</b> · 分卷不可逆转折、章节进度与伏笔链挂接</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/04-topology.png" alt="实体关系拓扑图" /><br />
+      <sub><b>关系拓扑图</b> · 分层泳道 / 星云放射 / AI 挖掘隐含关系</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
