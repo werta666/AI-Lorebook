@@ -568,3 +568,77 @@ type ChapterPacingPoint struct {
 	FlatWarning     bool    `json:"flat_warning"`
 }
 
+// --- Floating AI Bible Assistant ---
+
+type BibleMention struct {
+	Scope    string `json:"scope"`     // global, rules, characters, timeline, items, skills, hooks
+	EntityID string `json:"entity_id"` // optional specific entity id
+	Label    string `json:"label"`
+}
+
+type BibleChatMessage struct {
+	Role    string `json:"role"` // user, assistant
+	Content string `json:"content"`
+}
+
+type BibleChatRequest struct {
+	Message    string             `json:"message"`
+	Mentions   []BibleMention     `json:"mentions"`
+	History    []BibleChatMessage `json:"history"`
+	ProviderID string             `json:"provider_id,omitempty"`
+	Model      string             `json:"model,omitempty"`
+}
+
+type BiblePatch struct {
+	WorldRulesCreate []WorldRule     `json:"world_rules_create,omitempty"`
+	WorldRulesUpdate []WorldRule     `json:"world_rules_update,omitempty"`
+	WorldRulesDelete []string        `json:"world_rules_delete,omitempty"`
+	CharactersCreate []Character     `json:"characters_create,omitempty"`
+	CharactersUpdate []Character     `json:"characters_update,omitempty"`
+	CharactersDelete []string        `json:"characters_delete,omitempty"`
+	ItemsCreate      []Item          `json:"items_create,omitempty"`
+	ItemsUpdate      []Item          `json:"items_update,omitempty"`
+	ItemsDelete      []string        `json:"items_delete,omitempty"`
+	SkillsCreate     []Skill         `json:"skills_create,omitempty"`
+	SkillsUpdate     []Skill         `json:"skills_update,omitempty"`
+	SkillsDelete     []string        `json:"skills_delete,omitempty"`
+	TimelineCreate   []TimelineEvent `json:"timeline_create,omitempty"`
+	TimelineUpdate   []TimelineEvent `json:"timeline_update,omitempty"`
+	TimelineDelete   []string        `json:"timeline_delete,omitempty"`
+	HooksCreate      []PlotHook      `json:"hooks_create,omitempty"`
+	HooksUpdate      []PlotHook      `json:"hooks_update,omitempty"`
+	HooksDelete      []string        `json:"hooks_delete,omitempty"`
+}
+
+func (p *BiblePatch) Counts() (created, updated, deleted int) {
+	if p == nil {
+		return 0, 0, 0
+	}
+	created = len(p.WorldRulesCreate) + len(p.CharactersCreate) + len(p.ItemsCreate) +
+		len(p.SkillsCreate) + len(p.TimelineCreate) + len(p.HooksCreate)
+	updated = len(p.WorldRulesUpdate) + len(p.CharactersUpdate) + len(p.ItemsUpdate) +
+		len(p.SkillsUpdate) + len(p.TimelineUpdate) + len(p.HooksUpdate)
+	deleted = len(p.WorldRulesDelete) + len(p.CharactersDelete) + len(p.ItemsDelete) +
+		len(p.SkillsDelete) + len(p.TimelineDelete) + len(p.HooksDelete)
+	return created, updated, deleted
+}
+
+func (p *BiblePatch) IsEmpty() bool {
+	c, u, d := p.Counts()
+	return c == 0 && u == 0 && d == 0
+}
+
+type BibleChatResult struct {
+	Reply   string      `json:"reply"`
+	Patch   *BiblePatch `json:"patch,omitempty"`
+	Batches int         `json:"batches"`
+}
+
+type BiblePatchApplyResult struct {
+	Applied  bool     `json:"applied"`
+	Created  int      `json:"created"`
+	Updated  int      `json:"updated"`
+	Deleted  int      `json:"deleted"`
+	Warnings []string `json:"warnings"`
+}
+

@@ -52,12 +52,14 @@ interface AppStore {
   currentChapterId: string;
   toast: ToastState | null;
   variantJob: VariantJobState;
+  bibleVersion: number;
   setTab: (tab: TabKey) => void;
   setUiTheme: (theme: UiTheme) => void;
   setProjectId: (id: string) => void;
   setChapterId: (id: string) => void;
   notify: (message: string, kind?: ToastState["kind"]) => void;
   clearToast: () => void;
+  bumpBibleVersion: () => void;
   startVariantJob: (params: {
     projectId: string;
     chapterId: string;
@@ -91,6 +93,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   currentChapterId: localStorage.getItem("sf_chapter_id") ?? "",
   toast: null,
   variantJob: INITIAL_VARIANT_JOB,
+  bibleVersion: 0,
   setTab: (activeTab) => set({ activeTab }),
   setUiTheme: (uiTheme) => {
     localStorage.setItem("lb_ui_theme", uiTheme);
@@ -115,6 +118,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }, 3500);
   },
   clearToast: () => set({ toast: null }),
+  bumpBibleVersion: () => set((state) => ({ bibleVersion: state.bibleVersion + 1 })),
   startVariantJob: async ({ projectId, chapterId, chapterTitle, count, instruction }) => {
     set({
       variantJob: {

@@ -50,7 +50,7 @@ function chapterStatusMeta(status: string) {
 }
 
 export function OutlinePage({ project }: { project: Project | null }) {
-  const { setChapterId, setTab, notify } = useAppStore();
+  const { setChapterId, setTab, notify, bibleVersion } = useAppStore();
   const [viewMode, setViewMode] = useState<OutlineView>("storyboard");
 
   const [volumes, setVolumes] = useState<Volume[]>([]);
@@ -115,6 +115,10 @@ export function OutlinePage({ project }: { project: Project | null }) {
   useEffect(() => {
     void loadAll();
   }, [project?.id]);
+
+  useEffect(() => {
+    if (bibleVersion > 0) void loadAll();
+  }, [bibleVersion]);
 
   const charMap = useMemo(() => {
     const m = new Map<string, Character>();

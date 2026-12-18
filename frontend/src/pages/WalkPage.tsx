@@ -130,7 +130,7 @@ function questStatusMeta(status: string, resolvedCh: number): { label: string; c
 }
 
 export function WalkPage({ project }: { project: Project | null }) {
-  const { currentChapterId, setChapterId, setTab, notify } = useAppStore();
+  const { currentChapterId, setChapterId, setTab, notify, bibleVersion } = useAppStore();
   const [sessions, setSessions] = useState<WalkSession[]>([]);
   const [active, setActive] = useState<WalkSession | null>(null);
   const [chars, setChars] = useState<Character[]>([]);
@@ -221,6 +221,25 @@ export function WalkPage({ project }: { project: Project | null }) {
     setComposeWords(Math.min(2500, project?.target_words || 2500));
     void loadAll();
   }, [project?.id]);
+
+  useEffect(() => {
+    if (!project || bibleVersion === 0) return;
+    void Promise.all([
+      api.listCharacters(project.id),
+      api.listItems(project.id),
+      api.listSkills(project.id),
+      api.getTopology(project.id),
+      api.listTimeline(project.id),
+    ])
+      .then(([cs, its, sks, topo, evs]) => {
+        setChars(cs);
+        setItems(its);
+        setSkills(sks);
+        setTopology(topo);
+        setEvents(evs);
+      })
+      .catch(() => {});
+  }, [bibleVersion]);
 
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });

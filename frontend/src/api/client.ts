@@ -1,5 +1,7 @@
 import type {
   ArchitectDraft,
+  BiblePatch,
+  BiblePatchApplyResult,
   BookDeconstructResult,
   Chapter,
   ChapterPacingPoint,
@@ -357,6 +359,11 @@ export const api = {
     request<{ volume: Volume; chapters: Chapter[] }>(`/api/projects/${pid}/ai/deconstruct/apply`, {
       method: "POST",
       body: JSON.stringify(result),
+    }),
+  aiBibleChatApply: (pid: string, patch: BiblePatch) =>
+    request<BiblePatchApplyResult>(`/api/projects/${pid}/ai/bible-chat/apply`, {
+      method: "POST",
+      body: JSON.stringify(patch),
     }),
   getProjectPacing: (pid: string) => request<ChapterPacingPoint[]>(`/api/projects/${pid}/pacing`),
   importManuscript: (

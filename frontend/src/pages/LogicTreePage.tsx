@@ -419,7 +419,7 @@ const logicNodeTypes = {
 };
 
 export function LogicTreePage({ project }: { project: Project | null }) {
-  const { uiTheme, setChapterId, setTab, notify } = useAppStore();
+  const { uiTheme, setChapterId, setTab, notify, bibleVersion } = useAppStore();
   const [loading, setLoading] = useState(false);
 
   const [viewMode, setViewMode] = useState<ViewMode>("tree");
@@ -472,6 +472,10 @@ export function LogicTreePage({ project }: { project: Project | null }) {
     setSelection(null);
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (bibleVersion > 0) void loadAll();
+  }, [bibleVersion, loadAll]);
 
   const charMap = useMemo(() => {
     const m = new Map<string, Character>();

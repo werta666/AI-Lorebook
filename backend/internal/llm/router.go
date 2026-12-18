@@ -31,16 +31,25 @@ type ResolvedRoute struct {
 }
 
 func (r *Router) Resolve(ctx context.Context, role string) (ResolvedRoute, error) {
+	return r.resolveWithOverride(ctx, role, "", "")
+}
+
+func (r *Router) resolveWithOverride(ctx context.Context, role, overrideProviderID, overrideModel string) (ResolvedRoute, error) {
 	route, err := r.store.GetRoleRoute(ctx, role)
 	if err != nil {
 		return ResolvedRoute{}, err
 	}
 
+	providerID := route.ProviderID
+	if overrideProviderID != "" {
+		providerID = overrideProviderID
+	}
+
 	var provider model.LLMProvider
-	if route.ProviderID != "" {
-		provider, err = r.store.GetProvider(ctx, route.ProviderID)
+	if providerID != "" {
+		provider, err = r.store.GetProvider(ctx, providerID)
 		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
+			if overrideProviderID == "" && errors.Is(err, store.ErrNotFound) {
 				provider, err = r.store.GetDefaultProvider(ctx)
 			}
 			if err != nil {
@@ -51,6 +60,17 @@ func (r *Router) Resolve(ctx context.Context, role string) (ResolvedRoute, error
 		provider, err = r.store.GetDefaultProvider(ctx)
 		if err != nil {
 			return ResolvedRoute{}, fmt.Errorf("尚未配置模型服务商，请先在「系统设置」中添加 API Key")
+		}
+	}
+
+	if overrideModel != "" {
+		route.Model = overrideModel
+	} else if overrideProviderID != "" {
+		// Explicit provider selected without model: pick that provider's first model instead of stale route model.
+		if len(provider.Models) > 0 {
+			route.Model = provider.Models[0]
+		} else {
+			return ResolvedRoute{}, fmt.Errorf("服务商 %s 未配置模型列表", provider.Name)
 		}
 	}
 
@@ -69,7 +89,11 @@ func (r *Router) Resolve(ctx context.Context, role string) (ResolvedRoute, error
 }
 
 func (r *Router) CompleteRole(ctx context.Context, projectID, chapterID, role, system string, messages []Message, jsonMode bool) (CompletionResult, error) {
-	resolved, err := r.Resolve(ctx, role)
+	return r.CompleteRoleWithOverride(ctx, projectID, chapterID, role, "", "", system, messages, jsonMode)
+}
+
+func (r *Router) CompleteRoleWithOverride(ctx context.Context, projectID, chapterID, role, overrideProviderID, overrideModel, system string, messages []Message, jsonMode bool) (CompletionResult, error) {
+	resolved, err := r.resolveWithOverride(ctx, role, overrideProviderID, overrideModel)
 	if err != nil {
 		return CompletionResult{}, err
 	}

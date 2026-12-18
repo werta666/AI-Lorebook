@@ -6,6 +6,7 @@ import { FloatingNav } from "./components/FloatingNav";
 import { BookRibbon } from "./components/BookRibbon";
 import { CommandPalette } from "./components/CommandPalette";
 import { BackgroundTaskOrb } from "./components/BackgroundTaskOrb";
+import { BibleAssistantWidget } from "./components/BibleAssistantWidget";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { BiblePage } from "./pages/BiblePage";
 import { TopologyPage } from "./pages/TopologyPage";
@@ -16,7 +17,7 @@ import { StudioPage } from "./pages/StudioPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export default function App() {
-  const { activeTab, currentProjectId, setProjectId, toast, clearToast, variantJob } = useAppStore();
+  const { activeTab, currentProjectId, setProjectId, toast, clearToast } = useAppStore();
   const [projects, setProjects] = useState<Project[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -80,14 +81,15 @@ export default function App() {
       </main>
 
       <BackgroundTaskOrb />
+      {currentProject && activeTab !== "projects" && activeTab !== "settings" && (
+        <BibleAssistantWidget project={currentProject} />
+      )}
 
       {toast && (
         <div
           role="status"
           onClick={clearToast}
-          className={`fixed right-5 z-50 cursor-pointer rounded-xl border px-4 py-2.5 text-sm font-medium text-white shadow-[0_12px_30px_rgba(15,23,42,0.18)] transition-all ${
-            variantJob.status !== "idle" ? "bottom-20" : "bottom-5"
-          } ${
+          className={`fixed right-6 bottom-24 z-[60] cursor-pointer rounded-xl border px-4 py-2.5 text-sm font-medium text-white shadow-[0_12px_30px_rgba(15,23,42,0.18)] transition-all ${
             toast.kind === "error"
               ? "border-red-700 bg-red-600"
               : toast.kind === "success"

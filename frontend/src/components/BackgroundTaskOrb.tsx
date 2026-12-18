@@ -21,7 +21,7 @@ export function BackgroundTaskOrb() {
   };
 
   return (
-    <div className="fixed right-6 bottom-6 z-40 flex items-center gap-2">
+    <div className="fixed right-24 bottom-6 z-40 flex items-center gap-2 sm:right-40">
       <div
         onClick={openResult}
         role="button"

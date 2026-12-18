@@ -136,7 +136,7 @@ function nextHookStatus(status: string): string | null {
 }
 
 export function BiblePage({ project }: { project: Project | null }) {
-  const { notify } = useAppStore();
+  const { notify, bibleVersion } = useAppStore();
   const currentProjectId = project?.id ?? "";
   const projectTitle = project?.title ?? "";
 
@@ -202,6 +202,10 @@ export function BiblePage({ project }: { project: Project | null }) {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (bibleVersion > 0) void loadAll();
+  }, [bibleVersion, loadAll]);
 
   const charMap = useMemo(() => {
     const m = new Map<string, Character>();

@@ -114,6 +114,8 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("POST /api/chapters/{id}/ai/variants", s.handleAIDraftVariants)
 	m.HandleFunc("POST /api/projects/{id}/ai/deconstruct", s.handleAIBookDeconstruct)
 	m.HandleFunc("POST /api/projects/{id}/ai/deconstruct/apply", s.handleAIBookDeconstructApply)
+	m.HandleFunc("POST /api/projects/{id}/ai/bible-chat", s.handleAIBibleChatSSE)
+	m.HandleFunc("POST /api/projects/{id}/ai/bible-chat/apply", s.handleAIBibleChatApply)
 	m.HandleFunc("GET /api/projects/{id}/pacing", s.handleGetProjectPacing)
 
 	// Manuscript & JSON Backup Import

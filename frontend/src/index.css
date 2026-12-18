@@ -586,3 +586,7 @@ html[data-theme="forest"] {
 .react-flow__attribution {
   display: none;
 }
+
+.lb-scroll-anchor {
+  scroll-initial-target: nearest;
+}

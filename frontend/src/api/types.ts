@@ -578,3 +578,67 @@ export interface ChapterPacingPoint {
   flat_warning: boolean;
 }
 
+export type BibleMentionScope =
+  | "global"
+  | "rules"
+  | "characters"
+  | "timeline"
+  | "items"
+  | "skills"
+  | "hooks";
+
+export interface BibleMention {
+  scope: BibleMentionScope;
+  entity_id?: string;
+  label: string;
+}
+
+export interface BibleChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface BiblePatch {
+  world_rules_create?: Partial<WorldRule>[];
+  world_rules_update?: (Partial<WorldRule> & { id: string })[];
+  world_rules_delete?: string[];
+  characters_create?: Partial<Character>[];
+  characters_update?: (Partial<Character> & { id: string })[];
+  characters_delete?: string[];
+  items_create?: Partial<Item>[];
+  items_update?: (Partial<Item> & { id: string })[];
+  items_delete?: string[];
+  skills_create?: Partial<Skill>[];
+  skills_update?: (Partial<Skill> & { id: string })[];
+  skills_delete?: string[];
+  timeline_create?: Partial<TimelineEvent>[];
+  timeline_update?: (Partial<TimelineEvent> & { id: string })[];
+  timeline_delete?: string[];
+  hooks_create?: Partial<PlotHook>[];
+  hooks_update?: (Partial<PlotHook> & { id: string })[];
+  hooks_delete?: string[];
+}
+
+export interface BibleBatchProgress {
+  batch: number;
+  created: number;
+  updated: number;
+  deleted: number;
+  has_more: boolean;
+  progress_note: string;
+}
+
+export interface BibleChatResult {
+  reply: string;
+  patch?: BiblePatch | null;
+  batches: number;
+}
+
+export interface BiblePatchApplyResult {
+  applied: boolean;
+  created: number;
+  updated: number;
+  deleted: number;
+  warnings: string[];
+}
+

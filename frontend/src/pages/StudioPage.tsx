@@ -186,6 +186,7 @@ export function StudioPage({ project }: { project: Project | null }) {
     variantJob,
     markVariantRead,
     clearVariantJob,
+    bibleVersion,
   } = useAppStore();
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [chapter, setChapter] = useState<Chapter | null>(null);
@@ -230,6 +231,7 @@ export function StudioPage({ project }: { project: Project | null }) {
   const [showThinking, setShowThinking] = useState(false);
 
   const draftAreaRef = useRef<HTMLTextAreaElement>(null);
+  const sheetScrollRef = useRef<HTMLElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const prevDraftRef = useRef<string>("");
 
@@ -341,6 +343,24 @@ export function StudioPage({ project }: { project: Project | null }) {
   useEffect(() => {
     void loadAll();
   }, [project?.id]);
+
+  useEffect(() => {
+    if (!project || bibleVersion === 0) return;
+    void Promise.all([
+      api.listCharacters(project.id),
+      api.listItems(project.id),
+      api.listHooks(project.id),
+    ])
+      .then(([chs, its, hks]) => {
+        setAllChars(chs);
+        setAllItems(its);
+        setAllHooks(hks);
+        if (chapter?.id) {
+          void api.previewContext(chapter.id, searchQ).then(setCtxPreview).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [bibleVersion]);
 
   useEffect(() => {
     const onLexUpdate = () => setLexiconVer((v) => v + 1);
@@ -467,11 +487,21 @@ export function StudioPage({ project }: { project: Project | null }) {
 
   // Auto-grow draft textarea cleanly so text never overflows paper sheet or triggers double scrollbars
   useEffect(() => {
-    const el = draftAreaRef.current;
-    if (!el || viewMode !== "draft") return;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(520, el.scrollHeight + 12)}px`;
-  }, [draftText, fontSize, viewMode, showLeft, showRight]);
+    const syncDraftHeight = () => {
+      const el = draftAreaRef.current;
+      if (!el || viewMode !== "draft") return;
+      const scroller = sheetScrollRef.current;
+      const prevScroll = scroller?.scrollTop ?? 0;
+      el.style.height = "auto";
+      el.style.height = `${Math.max(520, el.scrollHeight + 12)}px`;
+      if (scroller && scroller.scrollTop !== prevScroll) {
+        scroller.scrollTop = prevScroll;
+      }
+    };
+    syncDraftHeight();
+    window.addEventListener("resize", syncDraftHeight);
+    return () => window.removeEventListener("resize", syncDraftHeight);
+  }, [draftText, fontSize, viewMode, showLeft, showRight, chapter?.id, previewVariantIdx]);
 
   const targetWords = project?.target_words || 3000;
   const progressPct = Math.min(100, Math.round((activeWordCount / targetWords) * 100));
@@ -1511,7 +1541,7 @@ export function StudioPage({ project }: { project: Project | null }) {
         )}
 
         {/* Center Immersive Writing Sheet on Dot Canvas (block scroll prevents card clipping) */}
-        <section className="lb-dot-canvas min-w-0 flex-1 overflow-y-auto px-4 py-8 md:px-10">
+        <section ref={sheetScrollRef} className="lb-dot-canvas min-w-0 flex-1 overflow-y-auto px-4 py-8 md:px-10">
           <div
             className={`sf-paper-sheet mx-auto flex h-auto min-h-[calc(100%-0.5rem)] w-full max-w-[760px] flex-col rounded-2xl border px-8 py-9 shadow-[0_14px_40px_rgba(0,0,0,0.18)] transition-colors duration-200 md:px-14 md:py-12 ${themeObj.cls}`}
           >
@@ -1760,11 +1790,11 @@ export function StudioPage({ project }: { project: Project | null }) {
             )}
 
             {previewVariant !== null ? (
-              <div className={`sf-serif flex-1 whitespace-pre-wrap py-7 ${FONT_SIZE_CLS[fontSize]}`}>
+              <div className={`sf-serif grow shrink-0 basis-auto whitespace-pre-wrap py-7 ${FONT_SIZE_CLS[fontSize]}`}>
                 {previewVariant.content}
               </div>
             ) : viewMode === "canon" ? (
-              <div className={`sf-serif flex-1 whitespace-pre-wrap py-7 ${FONT_SIZE_CLS[fontSize]}`}>
+              <div className={`sf-serif grow shrink-0 basis-auto whitespace-pre-wrap py-7 ${FONT_SIZE_CLS[fontSize]}`}>
                 {chapter.canon_content}
               </div>
             ) : highlightReview ? (
@@ -1828,7 +1858,7 @@ export function StudioPage({ project }: { project: Project | null }) {
                   }
                 }}
                 placeholder="在此落笔（按 Alt+Enter 在光标处局部 AI 续写），或点击右上角「流式写作」生成正文..."
-                className={`sf-serif min-h-[520px] w-full flex-1 resize-none overflow-hidden bg-transparent py-7 focus:outline-none ${FONT_SIZE_CLS[fontSize]}`}
+                className={`sf-serif min-h-[520px] w-full grow shrink-0 basis-auto resize-none overflow-hidden bg-transparent py-7 focus:outline-none ${FONT_SIZE_CLS[fontSize]}`}
               />
             )}
 

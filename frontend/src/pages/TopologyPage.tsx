@@ -416,7 +416,7 @@ function computePositions(
 }
 
 export function TopologyPage({ project }: { project: Project | null }) {
-  const { notify, uiTheme } = useAppStore();
+  const { notify, uiTheme, bibleVersion } = useAppStore();
   const currentProjectId = project?.id ?? "";
   const aiColor = uiTheme === "forest" ? "#1e8a6e" : uiTheme === "linen" ? "#0a59f7" : "#256ef4";
   const dotColor = uiTheme === "linen" ? "#cfc8b8" : "#303642";
@@ -475,6 +475,10 @@ export function TopologyPage({ project }: { project: Project | null }) {
   useEffect(() => {
     if (!selectedNodeId) setEgoFocusOnly(false);
   }, [selectedNodeId]);
+
+  useEffect(() => {
+    if (bibleVersion > 0) void loadGraph();
+  }, [bibleVersion, loadGraph]);
 
   const nodeMap = useMemo(() => {
     const map = new Map<string, TopologyNode>();
