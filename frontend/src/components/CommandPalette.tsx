@@ -28,6 +28,7 @@ import type {
   WorldRule,
 } from "../api/types";
 import { type TabKey, useAppStore } from "../store/useAppStore";
+import { statusLabel } from "../utils/statusLabels";
 
 interface PaletteEntry {
   id: string;
@@ -192,7 +193,7 @@ export function CommandPalette({ open, onClose, project }: CommandPaletteProps) 
       id: `ch-${ch.id}`,
       group: "章节直达",
       title: `第${ch.chapter_number}章 · ${ch.title || "未命名"}`,
-      subtitle: `${ch.word_count} 字 · ${ch.status === "committed" ? "已定稿" : ch.status}`,
+      subtitle: `${ch.word_count} 字 · ${statusLabel(ch.status, "构思中")}`,
       keywords: `${ch.chapter_number} ${ch.title} ${ch.outline}`,
       icon: BookOpen,
       run: () => {
@@ -206,7 +207,7 @@ export function CommandPalette({ open, onClose, project }: CommandPaletteProps) 
       id: `char-${c.id}`,
       group: "人物档案",
       title: c.name,
-      subtitle: `${c.faction || "散修"} · ${c.power_level || "未知境界"} · ${c.status}`,
+      subtitle: `${c.faction || "散修"} · ${c.power_level || "未知境界"} · ${statusLabel(c.status, "活跃")}`,
       keywords: `${c.name} ${(c.aliases ?? []).join(" ")} ${c.faction} ${c.motivation}`,
       icon: User,
       run: () => nav("bible"),
@@ -217,7 +218,7 @@ export function CommandPalette({ open, onClose, project }: CommandPaletteProps) 
         id: `item-${it.id}`,
         group: "物品与功法",
         title: it.name,
-        subtitle: `${it.category || "器物"} · ${it.grade || ""} · ${it.status}`,
+        subtitle: `${it.category || "器物"} · ${it.grade || ""} · ${statusLabel(it.status, "完好")}`,
         keywords: `${it.name} ${it.description} ${it.location}`,
         icon: Package,
         run: () => nav("bible"),
@@ -256,7 +257,7 @@ export function CommandPalette({ open, onClose, project }: CommandPaletteProps) 
         id: `hk-${h.id}`,
         group: "铁律·时间线·伏笔",
         title: h.title,
-        subtitle: `伏笔 (${h.status}) · ${h.premise.slice(0, 42)}`,
+        subtitle: `伏笔 (${statusLabel(h.status, "待推进")}) · ${h.premise.slice(0, 42)}`,
         keywords: `${h.title} ${h.premise} ${h.notes}`,
         icon: Anchor,
         run: () => nav("bible"),

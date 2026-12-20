@@ -484,6 +484,10 @@ html[data-theme="forest"] option {
   background-color: var(--lb-bg) !important;
 }
 
+.react-flow__background {
+  background-color: var(--lb-bg) !important;
+}
+
 /* HarmonyOS solid surface capsule tokens (zero washed-out translucent neon pills) */
 :root {
   --lb-chip-blue-bg: #172d56;
@@ -580,7 +584,19 @@ html[data-theme="forest"] {
 }
 
 .react-flow__minimap-mask {
-  fill: rgba(0, 0, 0, 0.35);
+  fill: rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme="linen"] .react-flow__minimap-mask {
+  fill: rgba(24, 36, 49, 0.08);
+}
+
+html[data-theme="linen"] .react-flow__controls {
+  box-shadow: 0 6px 18px rgba(24, 36, 49, 0.08);
+}
+
+html[data-theme="linen"] .react-flow__minimap {
+  box-shadow: 0 6px 18px rgba(24, 36, 49, 0.08);
 }
 
 .react-flow__attribution {

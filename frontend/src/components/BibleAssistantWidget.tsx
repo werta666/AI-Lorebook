@@ -15,7 +15,6 @@ import {
   ChevronRight,
   Clock,
   Globe,
-  Headset,
   Loader2,
   Maximize2,
   Minimize2,
@@ -198,10 +197,9 @@ function summarizePatch(patch: BiblePatch): {
 }
 
 export function BibleAssistantWidget({ project }: { project: Project | null }) {
-  const { bibleVersion, bumpBibleVersion, notify } = useAppStore();
+  const { bibleVersion, bumpBibleVersion, notify, assistantOpen: open, setAssistantOpen: setOpen } = useAppStore();
   const projectId = project?.id ?? "";
 
-  const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [messages, setMessages] = useState<ChatBubble[]>([]);
   const [input, setInput] = useState("");
@@ -209,7 +207,6 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
   const [sending, setSending] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [batchProgress, setBatchProgress] = useState<BibleBatchProgress | null>(null);
-  const [unreadDone, setUnreadDone] = useState(false);
   const [expandedPatches, setExpandedPatches] = useState<Record<string, boolean>>({});
 
   // Bible entities for @ mention lookup
@@ -238,7 +235,6 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
   const [mentionTrigger, setMentionTrigger] = useState<{ start: number; end: number; query: string } | null>(null);
   const [pickerCursor, setPickerCursor] = useState(0);
 
-  const fabRef = useRef<HTMLButtonElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -250,7 +246,6 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
     setSending(false);
     setStatusText("");
     setBatchProgress(null);
-    setUnreadDone(false);
     setMentions([]);
     setInput("");
     setPickerOpen(false);
@@ -332,7 +327,6 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
 
   useEffect(() => {
     if (open) {
-      setUnreadDone(false);
       setTimeout(() => {
         textareaRef.current?.focus();
         threadEndRef.current?.scrollIntoView({ behavior: "instant", block: "end" });
@@ -604,7 +598,6 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
           setStatusText("");
           setBatchProgress(null);
           abortRef.current = null;
-          if (!open) setUnreadDone(true);
         },
         onError: (errMsg) => {
           const assistantBubble: ChatBubble = {
@@ -630,6 +623,15 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
     );
     try {
       const res = await api.aiBibleChatApply(projectId, patch);
+      const total = res.created + res.updated + res.deleted;
+      if (total === 0) {
+        const warnText = res.warnings?.length ? res.warnings[0] : "未匹配到可写入的目标条目（可能缺少实体 ID 或名称）";
+        setMessages((prev) =>
+          prev.map((m) => (m.id === bubbleId ? { ...m, patchStatus: "pending" } : m)),
+        );
+        notify(`未写入任何变更：${warnText}`, "error");
+        return;
+      }
       const summary = `已写入：+${res.created} 新增 / ~${res.updated} 修改 / -${res.deleted} 删除`;
       setMessages((prev) =>
         prev.map((m) =>
@@ -641,7 +643,7 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
       bumpBibleVersion();
       void loadEntities();
       if (res.warnings && res.warnings.length > 0) {
-        notify(`${summary}（${res.warnings.length} 条提示）`, "info");
+        notify(`${summary}（提示：${res.warnings[0]}）`, "info");
       } else {
         notify(summary, "success");
       }
@@ -663,7 +665,6 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
     setOpen(false);
     setPickerOpen(false);
     setPickerDrillScope(null);
-    setTimeout(() => fabRef.current?.focus(), 0);
   };
 
   const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -729,17 +730,17 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
               closePanel();
             }
           }}
-          className={`fixed right-6 bottom-[84px] z-50 flex flex-col overflow-hidden rounded-2xl border border-[var(--lb-border-strong)] bg-[var(--lb-surface)] shadow-[0_24px_60px_rgba(0,0,0,0.42)] transition-all duration-200 ${
+          className={`fixed top-14 right-4 z-50 flex flex-col overflow-hidden rounded-2xl border border-[var(--lb-border-strong)] bg-[var(--lb-surface)] shadow-[0_24px_60px_rgba(0,0,0,0.28)] transition-all duration-200 ${
             expanded
               ? "w-[min(560px,calc(100vw-2rem))]"
               : "w-[min(420px,calc(100vw-2rem))]"
-          } h-[min(640px,calc(100vh-116px))]`}
+          } h-[min(640px,calc(100vh-88px))]`}
         >
           {/* Header */}
           <div className="flex shrink-0 items-center justify-between border-b border-[var(--lb-border)] bg-[var(--lb-elevated)]/70 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--lb-ai)] text-white shadow-sm">
-                <Headset className="h-4 w-4" />
+                <Sparkles className="h-4 w-4" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--lb-ink)]">
@@ -1195,33 +1196,6 @@ export function BibleAssistantWidget({ project }: { project: Project | null }) {
           </div>
         </div>
       )}
-
-      {/* Floating Customer-Service-Style Launcher Button */}
-      <button
-        ref={fabRef}
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label={open ? "收起设定圣经 AI 助手" : "打开设定圣经 AI 助手"}
-        aria-expanded={open}
-        className="lb-tactile-card fixed right-6 bottom-6 z-40 flex h-12 min-w-12 items-center gap-2 rounded-full border border-[var(--lb-ai-border)] bg-[var(--lb-ai)] px-3.5 text-xs font-semibold text-white shadow-[0_14px_34px_rgba(10,89,247,0.35)] transition hover:scale-[1.03] hover:bg-[var(--lb-ai-hover)]"
-      >
-        <span className="relative flex h-5 w-5 items-center justify-center">
-          {sending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : open ? (
-            <X className="h-4 w-4" />
-          ) : (
-            <Headset className="h-4 w-4" />
-          )}
-          {unreadDone && !open && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-80" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-300" />
-            </span>
-          )}
-        </span>
-        <span className="hidden sm:inline">{open ? "收起助手" : "设定助手"}</span>
-      </button>
     </>
   );
 }

@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -266,5 +267,219 @@ func TestSeedDemoProject(t *testing.T) {
 	}
 	if chaps[0].Status != "committed" {
 		t.Fatalf("expected Ch.1 committed, got %q", chaps[0].Status)
+	}
+}
+
+func TestApplyBiblePatchFallbackMatching(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, false)
+	proj, err := s.SeedDemoProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Update Character power_level with empty ID + annotated name, plus Skill/Timeline/Hook by name/title only
+	res, err := s.ApplyBiblePatch(ctx, proj.ID, model.BiblePatch{
+		CharactersUpdate: []model.Character{
+			{ID: "", Name: "沈砚（主角）", PowerLevel: "金丹初期"},
+		},
+		SkillsUpdate: []model.Skill{
+			{ID: "", Name: "青冥引气诀", Proficiency: "化境"},
+		},
+		TimelineUpdate: []model.TimelineEvent{
+			{ID: "", Title: "血契封丹旧案", Location: "青冥剑冢"},
+		},
+		HooksUpdate: []model.PlotHook{
+			{ID: "", Title: "青冥残玉的另一半", Status: "advanced"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ApplyBiblePatch: %v", err)
+	}
+	if res.Updated != 4 {
+		t.Fatalf("expected 4 updated entities, got %d warnings=%v", res.Updated, res.Warnings)
+	}
+
+	chars, _ := s.ListCharacters(ctx, proj.ID)
+	var gotPower string
+	for _, c := range chars {
+		if c.Name == "沈砚" {
+			gotPower = c.PowerLevel
+		}
+	}
+	if gotPower != "金丹初期" {
+		t.Fatalf("expected 沈砚 power_level='金丹初期', got %q", gotPower)
+	}
+}
+
+func TestStorylineCRUDAndCommitAdvance(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, false)
+	proj, _ := s.CreateProject(ctx, model.Project{Title: "故事线测试", Genre: "玄幻", TargetWords: 2500})
+	ch, _ := s.CreateChapter(ctx, model.Chapter{ProjectID: proj.ID, ChapterNumber: 1, Title: "第一章", Outline: "开篇"})
+	_, _ = s.SaveChapterDraft(ctx, ch.ID, "第一章正文完成第二个节点。", "draft", "")
+
+	sl, err := s.CreateStoryline(ctx, model.Storyline{
+		ProjectID: proj.ID,
+		Title:     "觉醒与入宗",
+		Kind:      "main",
+		Beats: []model.StoryBeat{
+			{Title: "觉醒异常"},
+			{Title: "血战脱身"},
+			{Title: "拜入外门"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateStoryline: %v", err)
+	}
+	if sl.Progress != 0 {
+		t.Fatalf("expected 0%% initial progress, got %d", sl.Progress)
+	}
+
+	sl.Beats[0].Done = true
+	sl, err = s.UpdateStoryline(ctx, sl)
+	if err != nil {
+		t.Fatalf("UpdateStoryline: %v", err)
+	}
+	if sl.Progress != 33 {
+		t.Fatalf("expected 33%% after 1/3 beat, got %d", sl.Progress)
+	}
+
+	state2 := "刚脱身重伤"
+	if _, err := s.CommitChapter(ctx, ch.ID, model.StateDiff{
+		ChapterSummary: "击败追兵",
+		StorylineUpdates: []model.StorylineUpdate{
+			{ID: sl.ID, CompletedBeats: []string{"血战脱身"}, CurrentState: &state2},
+		},
+	}); err != nil {
+		t.Fatalf("CommitChapter beat 2: %v", err)
+	}
+	list, _ := s.ListStorylines(ctx, proj.ID)
+	if len(list) != 1 || list[0].Progress != 66 || list[0].CurrentState != state2 || list[0].Beats[1].ChapterNumber != 1 {
+		t.Fatalf("expected 66%% progress & beat 2 at ch1, got %+v", list)
+	}
+
+	if _, err := s.CommitChapter(ctx, ch.ID, model.StateDiff{
+		ChapterSummary: "正式拜入",
+		StorylineUpdates: []model.StorylineUpdate{
+			{ID: sl.ID, CompletedBeats: []string{"拜入外门"}},
+		},
+	}); err != nil {
+		t.Fatalf("CommitChapter beat 3: %v", err)
+	}
+	list, _ = s.ListStorylines(ctx, proj.ID)
+	if list[0].Progress != 100 || list[0].Status != "completed" {
+		t.Fatalf("expected 100%% completed storyline, got %+v", list[0])
+	}
+
+	if err := s.DeleteStoryline(ctx, sl.ID); err != nil {
+		t.Fatalf("DeleteStoryline: %v", err)
+	}
+	list, _ = s.ListStorylines(ctx, proj.ID)
+	if len(list) != 0 {
+		t.Fatalf("expected empty list after delete, got %d", len(list))
+	}
+}
+
+func TestSnapshotRetentionAndAutopilotJobCRUD(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, false)
+	proj, _ := s.CreateProject(ctx, model.Project{Title: "千章快照裁剪", Genre: "奇幻", TargetWords: 2000})
+
+	for i := 1; i <= 25; i++ {
+		ch, err := s.CreateChapter(ctx, model.Chapter{
+			ProjectID: proj.ID, ChapterNumber: i, Title: "第章", Outline: "推进",
+		})
+		if err != nil {
+			t.Fatalf("CreateChapter %d: %v", i, err)
+		}
+		_, _ = s.SaveChapterDraft(ctx, ch.ID, "正文内容", "draft", "")
+		if _, err := s.CommitChapter(ctx, ch.ID, model.StateDiff{ChapterSummary: "摘要"}); err != nil {
+			t.Fatalf("CommitChapter %d: %v", i, err)
+		}
+	}
+
+	snaps, err := s.ListSnapshots(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snaps) != 20 {
+		t.Fatalf("expected 20 retained snapshots after 25 commits (ch20 is within last 20), got %d", len(snaps))
+	}
+	if snaps[0].ChapterNumber != 25 || snaps[len(snaps)-1].ChapterNumber != 6 {
+		t.Fatalf("expected snapshots range 25..6, got %d..%d", snaps[0].ChapterNumber, snaps[len(snaps)-1].ChapterNumber)
+	}
+
+	job, err := s.CreateAutopilotJob(ctx, model.AutopilotJob{
+		ProjectID: proj.ID, Status: "running", Total: 10, Completed: 2,
+		RequestJSON: `{"target_count":10}`, CompletedIDs: []string{"c1", "c2"},
+		Logs: []string{"init"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAutopilotJob: %v", err)
+	}
+	job.Completed = 3
+	job.CurrentStage = "write"
+	if err := s.UpdateAutopilotJob(ctx, job); err != nil {
+		t.Fatalf("UpdateAutopilotJob: %v", err)
+	}
+	if err := s.MarkStaleAutopilotJobsPaused(ctx); err != nil {
+		t.Fatalf("MarkStaleAutopilotJobsPaused: %v", err)
+	}
+	got, err := s.GetAutopilotJob(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "paused" || got.PauseReason == "" || got.Completed != 3 || len(got.CompletedIDs) != 2 {
+		t.Fatalf("unexpected paused job after stale mark: %+v", got)
+	}
+}
+
+func TestListChapterMetasAndHybridSearchBounded(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, false)
+	proj, _ := s.CreateProject(ctx, model.Project{Title: "元数据与检索", Genre: "悬疑", TargetWords: 2000})
+
+	for i := 1; i <= 35; i++ {
+		ch, err := s.CreateChapter(ctx, model.Chapter{
+			ProjectID: proj.ID, ChapterNumber: i, Title: fmt.Sprintf("第%d章", i), Outline: "推进剧情",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf("第%d章常规正文段落，夜色沉沉。", i)
+		if i == 3 {
+			body = "他在暗格里摸到一枚缺角玄鸟火漆印记，顿时惊觉十年前旧案未了。"
+		}
+		_, _ = s.SaveChapterDraft(ctx, ch.ID, body, "draft", "")
+		if _, err := s.CommitChapter(ctx, ch.ID, model.StateDiff{ChapterSummary: fmt.Sprintf("第%d章摘要", i)}); err != nil {
+			t.Fatalf("CommitChapter %d: %v", i, err)
+		}
+	}
+
+	metas, err := s.ListChapterMetas(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metas) != 35 {
+		t.Fatalf("expected 35 chapter metas, got %d", len(metas))
+	}
+	if metas[2].DraftContent != "" || metas[2].CanonContent != "" || metas[2].WordCount == 0 || metas[2].Status != "committed" || metas[2].Summary == "" {
+		t.Fatalf("expected empty content bodies + intact metadata on meta row, got %+v", metas[2])
+	}
+
+	hits, err := s.SearchChaptersHybrid(ctx, proj.ID, "玄鸟火漆", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundCh3 := false
+	for _, h := range hits {
+		if h.Title == "第3章" {
+			foundCh3 = true
+			break
+		}
+	}
+	if !foundCh3 {
+		t.Fatalf("expected 第3章 recalled by SearchChaptersHybrid over 35 chapters, got %+v", hits)
 	}
 }

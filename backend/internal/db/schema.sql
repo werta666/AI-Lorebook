@@ -241,3 +241,39 @@ CREATE TABLE IF NOT EXISTS walk_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_walk_project ON walk_sessions(project_id, updated_at);
 
+CREATE TABLE IF NOT EXISTS storylines (
+    id            TEXT PRIMARY KEY,
+    project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title         TEXT NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'main',
+    status        TEXT NOT NULL DEFAULT 'active',
+    summary       TEXT NOT NULL DEFAULT '',
+    beats         TEXT NOT NULL DEFAULT '[]',
+    progress      INTEGER NOT NULL DEFAULT 0,
+    current_state TEXT NOT NULL DEFAULT '',
+    character_ids TEXT NOT NULL DEFAULT '[]',
+    sort_order    INTEGER NOT NULL DEFAULT 10,
+    updated_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_storylines_project ON storylines(project_id, sort_order);
+
+CREATE TABLE IF NOT EXISTS autopilot_jobs (
+    id                     TEXT PRIMARY KEY,
+    project_id             TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    status                 TEXT NOT NULL DEFAULT 'running',
+    request_json           TEXT NOT NULL DEFAULT '{}',
+    total                  INTEGER NOT NULL DEFAULT 0,
+    completed              INTEGER NOT NULL DEFAULT 0,
+    current_chapter_id     TEXT NOT NULL DEFAULT '',
+    current_chapter_number INTEGER NOT NULL DEFAULT 0,
+    current_stage          TEXT NOT NULL DEFAULT '',
+    completed_ids_json     TEXT NOT NULL DEFAULT '[]',
+    paused_chapter_id      TEXT NOT NULL DEFAULT '',
+    pause_reason           TEXT NOT NULL DEFAULT '',
+    error_message          TEXT NOT NULL DEFAULT '',
+    logs_json              TEXT NOT NULL DEFAULT '[]',
+    created_at             TEXT NOT NULL,
+    updated_at             TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_autopilot_jobs_project ON autopilot_jobs(project_id, created_at);
+

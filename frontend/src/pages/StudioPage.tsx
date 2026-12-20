@@ -4,9 +4,9 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Columns3,
-  Compass,
   Eye,
   FastForward,
   Feather,
@@ -17,9 +17,7 @@ import {
   Maximize2,
   Minimize2,
   Package,
-  PanelLeft,
   PanelLeftClose,
-  PanelRight,
   PanelRightClose,
   Plus,
   Save,
@@ -36,6 +34,7 @@ import {
 } from "lucide-react";
 import { api, postSSE } from "../api/client";
 import type {
+  AuditFinding,
   Chapter,
   ChapterRevision,
   Character,
@@ -160,6 +159,7 @@ interface DiffSelection {
   timelineEvents: Record<number, boolean>;
   hookUpdates: Record<number, boolean>;
   newHooks: Record<number, boolean>;
+  storylineUpdates: Record<number, boolean>;
 }
 
 function buildAllSelected(d: StateDiff): DiffSelection {
@@ -174,6 +174,7 @@ function buildAllSelected(d: StateDiff): DiffSelection {
     timelineEvents: all(d.timeline_events?.length ?? 0),
     hookUpdates: all(d.hook_updates?.length ?? 0),
     newHooks: all(d.new_hooks?.length ?? 0),
+    storylineUpdates: all(d.storyline_updates?.length ?? 0),
   };
 }
 
@@ -181,7 +182,6 @@ export function StudioPage({ project }: { project: Project | null }) {
   const {
     currentChapterId,
     setChapterId,
-    setTab,
     notify,
     variantJob,
     markVariantRead,
@@ -237,8 +237,9 @@ export function StudioPage({ project }: { project: Project | null }) {
 
   const [selectionInfo, setSelectionInfo] = useState<{ start: number; end: number; text: string } | null>(null);
   const [inlineCustom, setInlineCustom] = useState("");
-  const [deslopOpen, setDeslopOpen] = useState(false);
-  const [sensitiveOpen, setSensitiveOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [writeMenuOpen, setWriteMenuOpen] = useState(false);
   const [customSensitiveWords, setCustomSensitiveWords] = useState<string[]>(() => loadCustomSensitiveWords());
   const [newSensitiveWord, setNewSensitiveWord] = useState("");
   const [variantsOpen, setVariantsOpen] = useState(false);
@@ -252,6 +253,7 @@ export function StudioPage({ project }: { project: Project | null }) {
   const [lastRevisionPair, setLastRevisionPair] = useState<{ before: string; after: string } | null>(null);
 
   const [selectedFindings, setSelectedFindings] = useState<string[]>([]);
+  const [fixingTarget, setFixingTarget] = useState<string | null>(null);
   const [reviseMode, setReviseMode] = useState<"spot_fix" | "polish" | "rewrite">("spot_fix");
   const [reviseInstruction, setReviseInstruction] = useState("");
 
@@ -308,6 +310,10 @@ export function StudioPage({ project }: { project: Project | null }) {
   const loadOneChapter = async (id: string) => {
     const ch = await api.getChapter(id);
     syncFromChapter(ch);
+    if (ch.audit_report?.findings?.some((f) => f.severity === "blocking")) {
+      setRightTab("audit");
+      setShowRight(true);
+    }
     const preview = await api.previewContext(id, searchQ);
     setCtxPreview(preview);
   };
@@ -507,6 +513,13 @@ export function StudioPage({ project }: { project: Project | null }) {
   const progressPct = Math.min(100, Math.round((activeWordCount / targetWords) * 100));
   const memoDirty = chapter !== null && memoText !== chapter.memo;
   const isFocusMode = !showLeft && !showRight;
+  const nextChapter = useMemo(() => {
+    if (!chapter) return null;
+    const sorted = [...chapters].sort((a, b) => a.chapter_number - b.chapter_number);
+    const idx = sorted.findIndex((c) => c.id === chapter.id);
+    return idx >= 0 && idx < sorted.length - 1 ? sorted[idx + 1] : null;
+  }, [chapters, chapter?.id]);
+  const totalCheckHits = deslopReport.totalHits + sensitiveReport.totalHits;
 
   if (!project) {
     return (
@@ -529,7 +542,7 @@ export function StudioPage({ project }: { project: Project | null }) {
             <button
               type="button"
               onClick={async () => {
-                const created = await api.createChapter(project.id, { title: "初入青冥" });
+                const created = await api.createChapter(project.id, { title: "第一章" });
                 setChapterId(created.id);
                 await loadAll();
               }}
@@ -706,7 +719,87 @@ export function StudioPage({ project }: { project: Project | null }) {
     }
   };
 
+  const jumpToFinding = (f: AuditFinding) => {
+    setViewMode("draft");
+    const text = draftText;
+    let startIdx = -1;
+    let endIdx = -1;
+    const quote = f.quote.trim();
+    if (quote) {
+      const idx = text.indexOf(quote);
+      if (idx >= 0) {
+        startIdx = idx;
+        endIdx = idx + quote.length;
+      } else {
+        const firstLine = quote.split(/\r?\n/)[0]?.trim() ?? "";
+        if (firstLine) {
+          const fi = text.indexOf(firstLine);
+          if (fi >= 0) {
+            startIdx = fi;
+            endIdx = fi + firstLine.length;
+          }
+        }
+      }
+    }
+    if (startIdx < 0 && f.line_start > 0) {
+      const lines = text.split("\n");
+      const sLine = Math.min(lines.length - 1, Math.max(0, f.line_start - 1));
+      const eLine = Math.min(lines.length - 1, Math.max(sLine, (f.line_end || f.line_start) - 1));
+      startIdx = lines.slice(0, sLine).reduce((sum, l) => sum + l.length + 1, 0);
+      endIdx = lines.slice(0, eLine + 1).reduce((sum, l) => sum + l.length + 1, 0) - 1;
+      if (endIdx < startIdx) endIdx = startIdx;
+    }
+    if (startIdx < 0) {
+      notify("未在当前正文中定位到对应片段", "info");
+      return;
+    }
+    window.setTimeout(() => {
+      const el = draftAreaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(startIdx, endIdx);
+      const selected = text.slice(startIdx, endIdx);
+      if (selected.trim()) {
+        setSelectionInfo({ start: startIdx, end: endIdx, text: selected });
+      }
+      const scroller = sheetScrollRef.current;
+      if (scroller) {
+        const linesBefore = text.slice(0, startIdx).split("\n").length - 1;
+        const totalLines = Math.max(1, text.split("\n").length);
+        const relTop = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+        const approxY = relTop + (linesBefore / totalLines) * el.scrollHeight;
+        scroller.scrollTo({ top: Math.max(0, approxY - 160), behavior: "smooth" });
+      }
+    }, 30);
+  };
+
+  const runSurgicalFix = async (codes: string[], instruction = "", targetKey = "batch") => {
+    if (!chapter || codes.length === 0) return;
+    const backup = draftText;
+    prevDraftRef.current = backup;
+    setViewMode("draft");
+    setBusy(true);
+    setFixingTarget(targetKey);
+    try {
+      await persistChapterFields({});
+      const updated = await api.aiSurgicalFix(chapter.id, { finding_codes: codes, instruction });
+      syncFromChapter(updated);
+      setLastRevisionPair({ before: backup, after: updated.draft_content });
+      setSelectedFindings((prev) => prev.filter((c) => !codes.includes(c)));
+      notify(`已完成局部外科修复（共 ${codes.length} 处），未出错段落原样保留`, "success");
+    } catch (e) {
+      notify((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+      setFixingTarget(null);
+    }
+  };
+
   const runReviseSSE = async () => {
+    if (reviseMode === "spot_fix" && selectedFindings.length > 0) {
+      await runSurgicalFix(selectedFindings, reviseInstruction, "batch");
+      return;
+    }
     await persistChapterFields({});
     const backup = draftText;
     prevDraftRef.current = backup;
@@ -914,6 +1007,7 @@ export function StudioPage({ project }: { project: Project | null }) {
       timeline_events: pick(editableDiff.timeline_events, diffSel.timelineEvents),
       hook_updates: pick(editableDiff.hook_updates, diffSel.hookUpdates),
       new_hooks: pick(editableDiff.new_hooks, diffSel.newHooks),
+      storyline_updates: pick(editableDiff.storyline_updates, diffSel.storylineUpdates),
     };
   };
 
@@ -958,21 +1052,6 @@ export function StudioPage({ project }: { project: Project | null }) {
       {/* Studio Sub-Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--lb-border)] bg-[var(--lb-surface)] px-5 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            value={chapter.id}
-            onChange={(e) => {
-              setChapterId(e.target.value);
-              void loadOneChapter(e.target.value);
-            }}
-            className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
-          >
-            {chapters.map((c) => (
-              <option key={c.id} value={c.id}>
-                第{c.chapter_number}章 · {c.title}
-              </option>
-            ))}
-          </select>
-
           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusInfo.cls}`}>
             {statusInfo.text}
           </span>
@@ -1039,15 +1118,17 @@ export function StudioPage({ project }: { project: Project | null }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden items-center gap-1.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2 py-1 md:flex">
+          <div className="hidden items-center gap-1.5 rounded-full border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1 md:flex">
             {PAPER_THEMES.map((t) => (
               <button
                 key={t.key}
                 type="button"
                 title={`纸张主题：${t.label}`}
                 onClick={() => applyTheme(t.key)}
-                className={`h-3.5 w-3.5 rounded-full border transition-transform ${t.dot} ${
-                  paperTheme === t.key ? "scale-115 ring-2 ring-[var(--lb-ai)] ring-offset-1" : "opacity-75 hover:opacity-100"
+                className={`h-3 w-3 rounded-full border transition-all ${t.dot} ${
+                  paperTheme === t.key
+                    ? "opacity-100 shadow-[0_0_0_1.5px_var(--lb-elevated),0_0_0_2.5px_var(--lb-ai)]"
+                    : "opacity-65 hover:opacity-100"
                 }`}
               />
             ))}
@@ -1070,32 +1151,6 @@ export function StudioPage({ project }: { project: Project | null }) {
 
           <button
             type="button"
-            onClick={() => setShowLeft((v) => !v)}
-            title={showLeft ? "收起左侧上下文" : "展开左侧上下文"}
-            className={`rounded-lg border p-1.5 transition-colors ${
-              showLeft
-                ? "lb-chip-blue"
-                : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-            }`}
-          >
-            <PanelLeft className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowRight((v) => !v)}
-            title={showRight ? "收起右侧 AI 编辑部" : "展开右侧 AI 编辑部"}
-            className={`rounded-lg border p-1.5 transition-colors ${
-              showRight
-                ? "lb-chip-blue"
-                : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-            }`}
-          >
-            <PanelRight className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
               if (isFocusMode) {
                 setShowLeft(true);
@@ -1115,32 +1170,57 @@ export function StudioPage({ project }: { project: Project | null }) {
             <span>{isFocusMode ? "退出专注" : "专注"}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setTab("walk")}
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
-          >
-            <Compass className="h-3.5 w-3.5 text-[var(--lb-ai)]" /> 入戏找灵感
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setVariantsOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)] disabled:opacity-50"
-            title="同章并发生成 2-3 版不同走向草稿对比挑选"
-          >
-            <Columns3 className="h-3.5 w-3.5 text-[var(--lb-ai)]" /> 多版抽卡
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setAutopilotOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
-            title="无人值守批量连写队列"
-          >
-            <Zap className="h-3.5 w-3.5 text-[var(--lb-ai)]" /> 批量连写
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setToolsMenuOpen((v) => !v);
+                setWriteMenuOpen(false);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--lb-ink)] transition hover:border-[var(--lb-ai-border)]"
+              title="多版抽卡 / 后台批量连写"
+            >
+              <Columns3 className="h-3.5 w-3.5 text-[var(--lb-ai)]" />
+              <span>多版 / 连写</span>
+              <ChevronDown className="h-3 w-3 opacity-60" />
+            </button>
+            {toolsMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setToolsMenuOpen(false)} />
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-1 shadow-lg">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setVariantsOpen(true);
+                    }}
+                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-[var(--lb-elevated)] disabled:opacity-45"
+                  >
+                    <Columns3 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--lb-ai)]" />
+                    <div>
+                      <div className="font-semibold text-[var(--lb-ink)]">多版抽卡</div>
+                      <div className="text-[10px] text-[var(--lb-ink-muted)]">同章并发 2–3 版对比挑选</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      setAutopilotOpen(true);
+                    }}
+                    className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-[var(--lb-elevated)]"
+                  >
+                    <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--lb-ai)]" />
+                    <div>
+                      <div className="font-semibold text-[var(--lb-ink)]">批量连写</div>
+                      <div className="text-[10px] text-[var(--lb-ink-muted)]">后台长线自动连写与滚卷</div>
+                    </div>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
 
           <button
             type="button"
@@ -1160,27 +1240,69 @@ export function StudioPage({ project }: { project: Project | null }) {
               <span>停止生成</span>
             </button>
           ) : (
-            <>
-              <button
-                type="button"
-                disabled={busy || viewMode !== "draft"}
-                onClick={() => void runContinueSSE(350)}
-                title="Alt+Enter 在光标位置接续写约 350 字，不覆盖已有正文"
-                className="lb-chip-blue inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-45"
-              >
-                <FastForward className="h-3.5 w-3.5" />
-                <span>光标续写</span>
-              </button>
+            <div className="relative inline-flex items-stretch">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void runWriteSSE()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--lb-ai)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[var(--lb-ai-hover)] disabled:opacity-50"
+                onClick={() => {
+                  setWriteMenuOpen(false);
+                  void runWriteSSE();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-l-lg bg-[var(--lb-ai)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[var(--lb-ai-hover)] disabled:opacity-50"
               >
                 <Feather className="h-3.5 w-3.5" />
                 <span>流式写作</span>
               </button>
-            </>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setWriteMenuOpen((v) => !v);
+                  setToolsMenuOpen(false);
+                }}
+                title="展开写作方式（流式写作 / 光标续写）"
+                className="inline-flex items-center rounded-r-lg border-l border-white/25 bg-[var(--lb-ai)] px-2 py-1.5 text-white shadow-xs transition-colors hover:bg-[var(--lb-ai-hover)] disabled:opacity-50"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              {writeMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setWriteMenuOpen(false)} />
+                  <div className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-1 shadow-lg">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setWriteMenuOpen(false);
+                        void runWriteSSE();
+                      }}
+                      className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-[var(--lb-elevated)] disabled:opacity-45"
+                    >
+                      <Feather className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--lb-ai)]" />
+                      <div>
+                        <div className="font-semibold text-[var(--lb-ink)]">流式写作</div>
+                        <div className="text-[10px] text-[var(--lb-ink-muted)]">按章纲流式生成整章</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || viewMode !== "draft"}
+                      onClick={() => {
+                        setWriteMenuOpen(false);
+                        void runContinueSSE(350);
+                      }}
+                      className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-[var(--lb-elevated)] disabled:opacity-45"
+                    >
+                      <FastForward className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--lb-ai)]" />
+                      <div>
+                        <div className="font-semibold text-[var(--lb-ink)]">光标续写</div>
+                        <div className="text-[10px] text-[var(--lb-ink-muted)]">Alt+Enter · 光标处接续 350 字</div>
+                      </div>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -1406,6 +1528,73 @@ export function StudioPage({ project }: { project: Project | null }) {
                           </div>
                         )}
                       </div>
+
+                      {(personaCtx.storylines?.length ?? 0) > 0 && (
+                        <div className="px-4 py-3 space-y-2">
+                          <span className="text-[11px] font-semibold text-[var(--lb-ink-muted)]">
+                            故事线节点进度（点击切换）
+                          </span>
+                          <div className="space-y-2.5">
+                            {(personaCtx.storylines ?? []).map((sl) => (
+                              <div key={sl.id} className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-xs font-semibold text-[var(--lb-ink)]">
+                                    {sl.title}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      sl.progress >= 100 ? "lb-chip-green" : "lb-chip-blue"
+                                    }`}
+                                  >
+                                    {sl.progress}%
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-1">
+                                  {(sl.beats ?? []).map((b, idx) => (
+                                    <button
+                                      key={`${sl.id}-studio-b-${idx}`}
+                                      type="button"
+                                      onClick={async () => {
+                                        const nextBeats = (sl.beats ?? []).map((item, i) =>
+                                          i === idx ? { ...item, done: !item.done } : item,
+                                        );
+                                        try {
+                                          const updated = await api.updateStoryline(sl.id, { beats: nextBeats });
+                                          setPersonaCtx((prev) =>
+                                            prev
+                                              ? {
+                                                  ...prev,
+                                                  storylines: (prev.storylines ?? []).map((s) =>
+                                                    s.id === updated.id ? updated : s,
+                                                  ),
+                                                }
+                                              : prev,
+                                          );
+                                        } catch (e) {
+                                          notify((e as Error).message, "error");
+                                        }
+                                      }}
+                                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                                        b.done
+                                          ? "lb-chip-green line-through opacity-75"
+                                          : "lb-chip-neutral hover:opacity-80"
+                                      }`}
+                                    >
+                                      {b.done ? "✓ " : "○ "}
+                                      {b.title}
+                                    </button>
+                                  ))}
+                                </div>
+                                {sl.current_state && (
+                                  <p className="text-[10px] leading-relaxed text-[var(--lb-ink-muted)]">
+                                    现状：{sl.current_state}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       {personaCtx.quests.length > 0 && (
                         <div className="px-4 py-3 space-y-2">
@@ -1863,100 +2052,135 @@ export function StudioPage({ project }: { project: Project | null }) {
             )}
 
             <div
-              className={`space-y-2 border-t pt-4 text-xs opacity-80 ${
+              className={`space-y-3 border-t pt-4 text-xs ${
                 isDarkPaper || paperTheme === "auto" ? "border-white/10" : "border-black/10"
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="sf-tabular flex flex-wrap items-center gap-3">
+              <div className="flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap">
+                <div className="sf-tabular flex items-center gap-2.5 text-[var(--lb-ink-muted)]">
                   <span>{activeWordCount} 字</span>
-                  <span>·</span>
+                  <span className="opacity-40">·</span>
                   <span>约 {Math.max(1, Math.round(activeWordCount / 450))} 分钟阅读</span>
-                  <span>·</span>
                   <button
                     type="button"
-                    onClick={() => setDeslopOpen((v) => !v)}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                      deslopReport.totalHits === 0
-                        ? "lb-chip-green"
-                        : "lb-chip-amber hover:opacity-90"
-                    }`}
+                    onClick={() => setCheckOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                      totalCheckHits === 0 && !highlightReview
+                        ? "lb-chip-green border-transparent"
+                        : sensitiveReport.totalHits > 0
+                          ? "lb-chip-rose border-transparent"
+                          : highlightReview
+                            ? "lb-chip-blue border-transparent"
+                            : "lb-chip-amber border-transparent"
+                    } hover:opacity-90`}
+                    title="展开去AI味体检、敏感词体检与正文高亮预览"
                   >
-                    去AI味体检：{deslopReport.totalHits} 处（{deslopReport.densityPer1k}/千字）
+                    {totalCheckHits === 0 ? (
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                    ) : (
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      文稿体检 ·{" "}
+                      {totalCheckHits === 0
+                        ? "通过"
+                        : `${totalCheckHits} 处${highlightReview ? " · 高亮中" : ""}`}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openRevisions()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--lb-ink-muted)] transition hover:border-[var(--lb-ai-border)] hover:text-[var(--lb-ink)]"
+                  >
+                    <History className="h-3.5 w-3.5" /> 历史版本与回滚
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSensitiveOpen((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                      sensitiveReport.totalHits === 0
-                        ? "lb-chip-green"
-                        : "lb-chip-rose hover:opacity-90"
-                    }`}
+                    disabled={!nextChapter}
+                    onClick={() => {
+                      if (!nextChapter) return;
+                      setChapterId(nextChapter.id);
+                      sheetScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                      void loadOneChapter(nextChapter.id).then(() => {
+                        sheetScrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
+                      });
+                    }}
+                    title={nextChapter ? `前往第 ${nextChapter.chapter_number} 章《${nextChapter.title}》` : "已是最后一章"}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--lb-ai)] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[var(--lb-ai-hover)] disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <ShieldAlert className="h-3 w-3" />
-                    敏感词体检：{sensitiveReport.totalHits} 处
+                    <span>下一章</span>
+                    <FastForward className="h-3.5 w-3.5" />
                   </button>
-                  {(deslopReport.totalHits > 0 || sensitiveReport.totalHits > 0 || highlightReview) &&
-                    viewMode === "draft" &&
-                    previewVariant === null && (
+                </div>
+              </div>
+
+              {checkOpen && (
+                <div className="space-y-3 rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3.5 text-[11px] shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--lb-border)] pb-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[var(--lb-ink)]">文稿综合体检</span>
+                      <span className={`rounded-full px-2 py-0.5 font-semibold ${deslopReport.totalHits === 0 ? "lb-chip-green" : "lb-chip-amber"}`}>
+                        AI味 {deslopReport.totalHits} 处（{deslopReport.densityPer1k}/千字）
+                      </span>
+                      <span className={`rounded-full px-2 py-0.5 font-semibold ${sensitiveReport.totalHits === 0 ? "lb-chip-green" : "lb-chip-rose"}`}>
+                        敏感词 {sensitiveReport.totalHits} 处
+                      </span>
+                    </div>
+                    {viewMode === "draft" && previewVariant === null && (
                       <button
                         type="button"
                         onClick={() => setHighlightReview((v) => !v)}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                           highlightReview ? "lb-chip-blue" : "lb-chip-neutral hover:opacity-90"
                         }`}
-                        title="在稿纸内用色块高亮标出所有命中词段"
                       >
                         <Eye className="h-3 w-3" />
                         {highlightReview ? "退出高亮" : "正文高亮预览"}
                       </button>
                     )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void openRevisions()}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-white/10"
-                >
-                  <History className="h-3.5 w-3.5" /> 历史版本与回滚
-                </button>
-              </div>
-
-              {deslopOpen && deslopReport.items.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3.5 py-2.5 text-[11px] shadow-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-[var(--lb-ink)]">高频 AI 腔词命中：</span>
-                    {deslopReport.items.slice(0, 8).map((it) => (
-                      <span key={it.phrase} className="lb-chip-amber rounded-full px-2 py-0.5 font-medium">
-                        「{it.phrase}」×{it.count}
-                      </span>
-                    ))}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const list = deslopReport.items.slice(0, 6).map((i) => i.phrase).join("、");
-                      setReviseMode("polish");
-                      setReviseInstruction(`请重点消除以下机械 AI 腔表达，替换为克制的动作与感官白描：${list}`);
-                      setRightTab("revise");
-                      setShowRight(true);
-                      setDeslopOpen(false);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[var(--lb-ai)] px-3 py-1.5 font-semibold text-white shadow-xs transition hover:bg-[var(--lb-ai-hover)]"
-                  >
-                    送修订师精准消除 →
-                  </button>
-                </div>
-              )}
 
-              {sensitiveOpen && (
-                <div className="space-y-2.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3.5 py-3 text-[11px] shadow-xs">
+                  {/* 去AI味体检 */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-[var(--lb-ink)]">
-                        网文发布合规预检（本地毫秒扫描 · 点击词条定位正文）：
-                      </span>
+                      <span className="font-semibold text-[var(--lb-ink)]">去AI味：</span>
+                      {deslopReport.items.length === 0 ? (
+                        <span className="lb-chip-green rounded-full px-2 py-0.5 font-medium">未命中高频 AI 腔词</span>
+                      ) : (
+                        deslopReport.items.slice(0, 8).map((it) => (
+                          <span key={it.phrase} className="lb-chip-amber rounded-full px-2 py-0.5 font-medium">
+                            「{it.phrase}」×{it.count}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                    {deslopReport.items.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const list = deslopReport.items.slice(0, 6).map((i) => i.phrase).join("、");
+                          setReviseMode("polish");
+                          setReviseInstruction(`请重点消除以下机械 AI 腔表达，替换为克制的动作与感官白描：${list}`);
+                          setRightTab("revise");
+                          setShowRight(true);
+                          setCheckOpen(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--lb-ai)] px-3 py-1 font-semibold text-white transition hover:bg-[var(--lb-ai-hover)]"
+                      >
+                        送修订师精准消除 →
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 敏感词体检 */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--lb-border)] pt-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-[var(--lb-ink)]">敏感词：</span>
                       {sensitiveReport.hits.length === 0 ? (
-                        <span className="lb-chip-green rounded-full px-2 py-0.5 font-semibold">
+                        <span className="lb-chip-green rounded-full px-2 py-0.5 font-medium">
                           未命中违禁/高敏词汇
                         </span>
                       ) : (
@@ -1994,9 +2218,9 @@ export function StudioPage({ project }: { project: Project | null }) {
                           setReviseInstruction(`请对以下敏感词汇做温和脱敏与隐喻替换，保留张力：${list}`);
                           setRightTab("revise");
                           setShowRight(true);
-                          setSensitiveOpen(false);
+                          setCheckOpen(false);
                         }}
-                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--lb-ai)] px-3 py-1.5 font-semibold text-white hover:bg-[var(--lb-ai-hover)]"
+                        className="inline-flex items-center gap-1 rounded-xl bg-[var(--lb-ai)] px-3 py-1 font-semibold text-white hover:bg-[var(--lb-ai-hover)]"
                       >
                         送修订师温和脱敏 →
                       </button>
@@ -2279,10 +2503,46 @@ export function StudioPage({ project }: { project: Project | null }) {
                                       {f.reason}
                                     </p>
                                     <p className="mt-1 text-[var(--lb-ai-ink)]">建议：{f.suggestion}</p>
+                                    <div className="mt-2.5 flex items-center gap-2 border-t border-[var(--lb-border)]/70 pt-2">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          jumpToFinding(f);
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--lb-ink-muted)] hover:border-[var(--lb-ai-border)] hover:text-[var(--lb-ink)]"
+                                      >
+                                        <Search className="h-3 w-3" />
+                                        定位原文
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void runSurgicalFix([f.code], "", f.code);
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-lg bg-[var(--lb-ai)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[var(--lb-ai-hover)] disabled:opacity-50"
+                                      >
+                                        <Wrench className="h-3 w-3" />
+                                        {fixingTarget === f.code ? "修复中..." : "局部修这条"}
+                                      </button>
+                                    </div>
                                   </div>
                                 );
                               })}
                             </div>
+                            <button
+                              type="button"
+                              disabled={busy || selectedFindings.length === 0}
+                              onClick={() => void runSurgicalFix(selectedFindings, "", "batch")}
+                              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--lb-ai)] py-2.5 text-xs font-semibold text-white hover:bg-[var(--lb-ai-hover)] disabled:opacity-50"
+                            >
+                              <Wrench className="h-3.5 w-3.5" />
+                              {fixingTarget === "batch"
+                                ? "外科局部修复中..."
+                                : `一键局部外科修复已选（${selectedFindings.length} 处）`}
+                            </button>
                           </>
                         )}
                       </>
@@ -2534,6 +2794,25 @@ export function StudioPage({ project }: { project: Project | null }) {
                               })
                             }
                             render={(h) => `${h.title} (${h.payoff_timing ?? "mid-arc"})`}
+                          />
+                          <DiffGroup
+                            title="故事线推进"
+                            items={editableDiff.storyline_updates ?? []}
+                            checkedMap={diffSel.storylineUpdates}
+                            onToggle={(idx) =>
+                              setDiffSel({
+                                ...diffSel,
+                                storylineUpdates: {
+                                  ...diffSel.storylineUpdates,
+                                  [idx]: !diffSel.storylineUpdates[idx],
+                                },
+                              })
+                            }
+                            render={(su) =>
+                              `${su.title || su.id}${
+                                su.completed_beats?.length ? ` · 完成 [${su.completed_beats.join("、")}]` : ""
+                              }${su.current_state ? ` · ${su.current_state}` : ""}`
+                            }
                           />
                         </div>
                       )}

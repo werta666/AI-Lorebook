@@ -118,6 +118,48 @@ func FormatWalkSnapshotForLLM(snap model.WalkContextSnapshot) string {
 		}
 	}
 
+	if len(snap.Storylines) > 0 {
+		var lines []string
+		for _, sl := range snap.Storylines {
+			if sl.Status != "active" {
+				continue
+			}
+			var doneTitles, todoTitles []string
+			for _, bt := range sl.Beats {
+				doneAtChap := bt.Done && (bt.ChapterNumber == 0 || snap.ChapterNumber == 0 || bt.ChapterNumber <= snap.ChapterNumber)
+				if doneAtChap {
+					doneTitles = append(doneTitles, bt.Title)
+				} else {
+					todoTitles = append(todoTitles, bt.Title)
+				}
+			}
+			if len(doneTitles) > 2 {
+				doneTitles = doneTitles[len(doneTitles)-2:]
+			}
+			line := fmt.Sprintf("- %s（%d%%）", sl.Title, sl.Progress)
+			if len(doneTitles) > 0 {
+				line += " | 已完结禁重演:" + strings.Join(doneTitles, "→")
+			}
+			if len(todoTitles) > 0 {
+				line += " | 本阶段唯一目标:" + todoTitles[0]
+				if len(todoTitles) > 1 {
+					line += fmt.Sprintf(" | 后续尚有%d个未开启阶段（严禁提前剧透）", len(todoTitles)-1)
+				}
+			}
+			if sl.CurrentState != "" {
+				line += " | 落点:" + sl.CurrentState
+			}
+			lines = append(lines, line)
+		}
+		if len(lines) > 0 {
+			b.WriteString("\n## 当前故事线进度（严禁重演已完结节点，严禁提前剧透后续阶段）\n")
+			for _, l := range lines {
+				b.WriteString(l)
+				b.WriteByte('\n')
+			}
+		}
+	}
+
 	fmt.Fprintf(&b, "\n## OOC 警戒与 NPC 觉醒账本\n- 当前 OOC 累计：%d / %d\n", snap.OOCState.OOCCount, snap.OOCState.MaxOOC)
 	if len(snap.OOCState.NPCAwakenings) > 0 {
 		for _, aw := range snap.OOCState.NPCAwakenings {

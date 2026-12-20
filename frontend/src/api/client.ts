@@ -1,5 +1,7 @@
 import type {
   ArchitectDraft,
+  AutopilotJob,
+  AutopilotJobRequest,
   BiblePatch,
   BiblePatchApplyResult,
   BookDeconstructResult,
@@ -21,6 +23,7 @@ import type {
   Skill,
   StateDiff,
   StateSnapshot,
+  Storyline,
   StyleCloneResult,
   TimelineEvent,
   TopologyGraph,
@@ -148,6 +151,8 @@ export const api = {
   // Projects
   listProjects: () => request<Project[]>("/api/projects"),
   seedDemoProject: () => request<Project>("/api/projects/seed-demo", { method: "POST", body: "{}" }),
+  aiProjectIdeate: (data: Partial<Project> & { idea?: string }) =>
+    request<Partial<Project>>("/api/projects/ai/ideate", { method: "POST", body: JSON.stringify(data) }),
   createProject: (data: Partial<Project>) =>
     request<Project>("/api/projects", { method: "POST", body: JSON.stringify(data) }),
   updateProject: (id: string, data: Partial<Project>) =>
@@ -204,6 +209,14 @@ export const api = {
   deleteHook: (id: string) =>
     request<{ deleted: boolean }>(`/api/hooks/${id}`, { method: "DELETE" }),
 
+  listStorylines: (pid: string) => request<Storyline[]>(`/api/projects/${pid}/storylines`),
+  createStoryline: (pid: string, data: Partial<Storyline>) =>
+    request<Storyline>(`/api/projects/${pid}/storylines`, { method: "POST", body: JSON.stringify(data) }),
+  updateStoryline: (id: string, data: Partial<Storyline>) =>
+    request<Storyline>(`/api/storylines/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  deleteStoryline: (id: string) =>
+    request<{ deleted: boolean }>(`/api/storylines/${id}`, { method: "DELETE" }),
+
   // Volumes & Chapters
   listVolumes: (pid: string) => request<Volume[]>(`/api/projects/${pid}/volumes`),
   createVolume: (pid: string, data: Partial<Volume>) =>
@@ -248,6 +261,11 @@ export const api = {
     request<Chapter>(`/api/chapters/${cid}/ai/audit`, {
       method: "POST",
       body: JSON.stringify({ search_query }),
+    }),
+  aiSurgicalFix: (cid: string, payload: { finding_codes: string[]; instruction?: string }) =>
+    request<Chapter>(`/api/chapters/${cid}/ai/surgical-fix`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
   aiSettle: (cid: string) =>
     request<Chapter>(`/api/chapters/${cid}/ai/settle`, { method: "POST", body: "{}" }),
@@ -379,4 +397,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(backup),
     }),
+
+  listAutopilotJobs: (pid: string) => request<AutopilotJob[]>(`/api/projects/${pid}/autopilot/jobs`),
+  startAutopilotJob: (pid: string, req: AutopilotJobRequest) =>
+    request<AutopilotJob>(`/api/projects/${pid}/autopilot/jobs`, {
+      method: "POST",
+      body: JSON.stringify(req),
+    }),
+  cancelAutopilotJob: (jobId: string) =>
+    request<AutopilotJob>(`/api/autopilot/jobs/${jobId}/cancel`, { method: "POST" }),
+  resumeAutopilotJob: (jobId: string) =>
+    request<AutopilotJob>(`/api/autopilot/jobs/${jobId}/resume`, { method: "POST" }),
 };

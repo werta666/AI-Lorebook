@@ -53,10 +53,11 @@ type snapPayload struct {
 
 func (s *Store) BuildWalkContextSnapshot(ctx context.Context, projectID, chapterID, personaName, sessionID string) (model.WalkContextSnapshot, error) {
 	out := model.WalkContextSnapshot{
-		Items:  []model.WalkContextItem{},
-		Skills: []model.Skill{},
-		Quests: []model.WalkContextQuest{},
-		Ties:   []model.WalkContextTie{},
+		Items:      []model.WalkContextItem{},
+		Skills:     []model.Skill{},
+		Quests:     []model.WalkContextQuest{},
+		Ties:       []model.WalkContextTie{},
+		Storylines: []model.Storyline{},
 		OOCState: NormalizeWalkState(model.WalkSessionState{
 			MaxOOC: 5,
 		}),
@@ -66,7 +67,7 @@ func (s *Store) BuildWalkContextSnapshot(ctx context.Context, projectID, chapter
 	if err != nil {
 		return out, err
 	}
-	chapters, _ := s.ListChapters(ctx, projectID)
+	chapters, _ := s.ListChapterMetas(ctx, projectID)
 	volumes, _ := s.ListVolumes(ctx, projectID)
 	chars, _ := s.ListCharacters(ctx, projectID)
 	items, _ := s.ListItems(ctx, projectID)
@@ -74,6 +75,10 @@ func (s *Store) BuildWalkContextSnapshot(ctx context.Context, projectID, chapter
 	hooks, _ := s.ListPlotHooks(ctx, projectID)
 	snaps, _ := s.ListSnapshots(ctx, projectID)
 	graph, _ := s.GetTopologyGraph(ctx, projectID)
+	storylines, _ := s.ListStorylines(ctx, projectID)
+	if storylines != nil {
+		out.Storylines = storylines
+	}
 
 	var ws *model.WalkSession
 	if sessionID != "" {

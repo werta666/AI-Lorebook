@@ -21,12 +21,13 @@ type Message struct {
 }
 
 type CompletionRequest struct {
-	Model       string
-	System      string
-	Messages    []Message
-	Temperature float64
-	MaxTokens   int
-	JSONMode    bool
+	Model           string
+	System          string
+	Messages        []Message
+	Temperature     float64
+	MaxTokens       int
+	JSONMode        bool
+	DisableThinking bool
 }
 
 type Usage struct {
@@ -49,8 +50,13 @@ type Client struct {
 }
 
 func NewClient() *Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = 3 * time.Minute
 	return &Client{
-		httpClient: &http.Client{Timeout: 5 * time.Minute},
+		httpClient: &http.Client{
+			Timeout:   10 * time.Minute,
+			Transport: tr,
+		},
 	}
 }
 
@@ -59,11 +65,15 @@ func normalizeBaseURL(base string) string {
 }
 
 func (c *Client) Complete(ctx context.Context, p model.LLMProvider, req CompletionRequest) (CompletionResult, error) {
+	return c.CompleteWithCallbacks(ctx, p, req, StreamCallbacks{})
+}
+
+func (c *Client) CompleteWithCallbacks(ctx context.Context, p model.LLMProvider, req CompletionRequest, cb StreamCallbacks) (CompletionResult, error) {
 	switch p.APIFormat {
 	case "anthropic_messages":
 		return c.completeAnthropic(ctx, p, req)
 	default:
-		return c.completeOpenAI(ctx, p, req)
+		return c.completeOpenAIWithCallbacks(ctx, p, req, cb)
 	}
 }
 
@@ -166,25 +176,36 @@ func (c *Client) openAIEndpoint(base string) string {
 	return b + "/chat/completions"
 }
 
-func (c *Client) completeOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest) (CompletionResult, error) {
-	res, statusCode, err := c.doCompleteOpenAI(ctx, p, req, req.JSONMode)
-	if err != nil && req.JSONMode && statusCode == http.StatusBadRequest {
+func (c *Client) completeOpenAIWithCallbacks(ctx context.Context, p model.LLMProvider, req CompletionRequest, cb StreamCallbacks) (CompletionResult, error) {
+	useJSON, noThink := req.JSONMode, req.DisableThinking
+	res, statusCode, err := c.doCompleteOpenAI(ctx, p, req, useJSON, noThink, cb)
+	if err != nil && noThink && (statusCode == http.StatusBadRequest || statusCode == http.StatusUnprocessableEntity) {
+		noThink = false
+		res, statusCode, err = c.doCompleteOpenAI(ctx, p, req, useJSON, false, cb)
+	}
+	if err != nil && useJSON && (statusCode == http.StatusBadRequest || statusCode == http.StatusUnprocessableEntity) {
 		// Some OpenAI-compatible gateways reject response_format: json_object; retry without it.
-		res, _, err = c.doCompleteOpenAI(ctx, p, req, false)
+		res, _, err = c.doCompleteOpenAI(ctx, p, req, false, noThink, cb)
 	}
 	return res, err
 }
 
-func (c *Client) doCompleteOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest, useJSONFormat bool) (CompletionResult, int, error) {
+func (c *Client) doCompleteOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest, useJSONFormat, disableThinking bool, cb StreamCallbacks) (CompletionResult, int, error) {
 	payload := map[string]any{
-		"model":       req.Model,
-		"messages":    buildOpenAIMessages(req),
-		"temperature": req.Temperature,
-		"max_tokens":  req.MaxTokens,
-		"stream":      false,
+		"model":          req.Model,
+		"messages":       buildOpenAIMessages(req),
+		"temperature":    req.Temperature,
+		"stream":         true,
+		"stream_options": map[string]bool{"include_usage": true},
+	}
+	if req.MaxTokens > 0 {
+		payload["max_tokens"] = req.MaxTokens
 	}
 	if useJSONFormat {
 		payload["response_format"] = map[string]string{"type": "json_object"}
+	}
+	if disableThinking {
+		payload["chat_template_kwargs"] = map[string]bool{"enable_thinking": false}
 	}
 
 	body, err := json.Marshal(payload)
@@ -206,12 +227,26 @@ func (c *Client) doCompleteOpenAI(ctx context.Context, p model.LLMProvider, req 
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode >= 400 {
+		raw, _ := io.ReadAll(resp.Body)
+		return CompletionResult{}, resp.StatusCode, fmt.Errorf("openai http %d: %s", resp.StatusCode, truncateErr(raw))
+	}
+
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.Contains(ct, "text/event-stream") {
+		res, finishReason, err := c.consumeOpenAISSE(resp.Body, cb)
+		if err != nil {
+			return res, resp.StatusCode, err
+		}
+		if finishReason == "length" && (req.JSONMode || strings.TrimSpace(res.Content) == "") {
+			return res, resp.StatusCode, errors.New("模型输出达到该模型自身最大输出长度被截断，请精简上下文或更换更长输出模型")
+		}
+		return res, resp.StatusCode, nil
+	}
+
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return CompletionResult{}, resp.StatusCode, err
-	}
-	if resp.StatusCode >= 400 {
-		return CompletionResult{}, resp.StatusCode, fmt.Errorf("openai http %d: %s", resp.StatusCode, truncateErr(raw))
 	}
 
 	var parsed struct {
@@ -234,7 +269,7 @@ func (c *Client) doCompleteOpenAI(ctx context.Context, p model.LLMProvider, req 
 	}
 	content := parsed.Choices[0].Message.Content
 	if parsed.Choices[0].FinishReason == "length" && (req.JSONMode || strings.TrimSpace(content) == "") {
-		return CompletionResult{}, resp.StatusCode, fmt.Errorf("模型输出达到 max_tokens(%d) 上限被截断，请提高该角色的 max_tokens 配额", req.MaxTokens)
+		return CompletionResult{}, resp.StatusCode, errors.New("模型输出达到该模型自身最大输出长度被截断，请精简上下文或更换更长输出模型")
 	}
 	return CompletionResult{
 		Content: content,
@@ -246,21 +281,34 @@ func (c *Client) doCompleteOpenAI(ctx context.Context, p model.LLMProvider, req 
 }
 
 func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest, cb StreamCallbacks) (CompletionResult, error) {
+	res, statusCode, err := c.doStreamOpenAI(ctx, p, req, req.DisableThinking, cb)
+	if err != nil && req.DisableThinking && (statusCode == http.StatusBadRequest || statusCode == http.StatusUnprocessableEntity) {
+		res, _, err = c.doStreamOpenAI(ctx, p, req, false, cb)
+	}
+	return res, err
+}
+
+func (c *Client) doStreamOpenAI(ctx context.Context, p model.LLMProvider, req CompletionRequest, disableThinking bool, cb StreamCallbacks) (CompletionResult, int, error) {
 	payload := map[string]any{
 		"model":          req.Model,
 		"messages":       buildOpenAIMessages(req),
 		"temperature":    req.Temperature,
-		"max_tokens":     req.MaxTokens,
 		"stream":         true,
 		"stream_options": map[string]bool{"include_usage": true},
 	}
+	if req.MaxTokens > 0 {
+		payload["max_tokens"] = req.MaxTokens
+	}
+	if disableThinking {
+		payload["chat_template_kwargs"] = map[string]bool{"enable_thinking": false}
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return CompletionResult{}, err
+		return CompletionResult{}, 0, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.openAIEndpoint(p.BaseURL), bytes.NewReader(body))
 	if err != nil {
-		return CompletionResult{}, err
+		return CompletionResult{}, 0, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if p.APIKey != "" {
@@ -269,18 +317,24 @@ func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req Comp
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return CompletionResult{}, err
+		return CompletionResult{}, 0, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
 		raw, _ := io.ReadAll(resp.Body)
-		return CompletionResult{}, fmt.Errorf("openai stream http %d: %s", resp.StatusCode, truncateErr(raw))
+		return CompletionResult{}, resp.StatusCode, fmt.Errorf("openai stream http %d: %s", resp.StatusCode, truncateErr(raw))
 	}
 
+	res, _, err := c.consumeOpenAISSE(resp.Body, cb)
+	return res, resp.StatusCode, err
+}
+
+func (c *Client) consumeOpenAISSE(r io.Reader, cb StreamCallbacks) (CompletionResult, string, error) {
 	var full strings.Builder
 	var usage Usage
-	scanner := bufio.NewScanner(resp.Body)
+	var finishReason string
+	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -293,7 +347,8 @@ func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req Comp
 		}
 		var chunk struct {
 			Choices []struct {
-				Delta struct {
+				FinishReason string `json:"finish_reason"`
+				Delta        struct {
 					Content          string `json:"content"`
 					Reasoning        string `json:"reasoning"`
 					ReasoningContent string `json:"reasoning_content"`
@@ -312,6 +367,9 @@ func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req Comp
 			usage.CompletionTokens = chunk.Usage.CompletionTokens
 		}
 		if len(chunk.Choices) > 0 {
+			if chunk.Choices[0].FinishReason != "" {
+				finishReason = chunk.Choices[0].FinishReason
+			}
 			d := chunk.Choices[0].Delta
 			think := d.Reasoning
 			if think == "" {
@@ -319,23 +377,23 @@ func (c *Client) streamOpenAI(ctx context.Context, p model.LLMProvider, req Comp
 			}
 			if think != "" && cb.OnThinking != nil {
 				if err := cb.OnThinking(think); err != nil {
-					return CompletionResult{Content: full.String(), Usage: usage}, err
+					return CompletionResult{Content: full.String(), Usage: usage}, finishReason, err
 				}
 			}
 			if d.Content != "" {
 				full.WriteString(d.Content)
 				if cb.OnDelta != nil {
 					if err := cb.OnDelta(d.Content); err != nil {
-						return CompletionResult{Content: full.String(), Usage: usage}, err
+						return CompletionResult{Content: full.String(), Usage: usage}, finishReason, err
 					}
 				}
 			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return CompletionResult{Content: full.String(), Usage: usage}, err
+		return CompletionResult{Content: full.String(), Usage: usage}, finishReason, err
 	}
-	return CompletionResult{Content: full.String(), Usage: usage}, nil
+	return CompletionResult{Content: full.String(), Usage: usage}, finishReason, nil
 }
 
 // --- Anthropic Messages ---
@@ -352,9 +410,13 @@ func (c *Client) anthropicEndpoint(base string) string {
 }
 
 func (c *Client) completeAnthropic(ctx context.Context, p model.LLMProvider, req CompletionRequest) (CompletionResult, error) {
+	maxTokens := req.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 16384
+	}
 	payload := map[string]any{
 		"model":       req.Model,
-		"max_tokens":  req.MaxTokens,
+		"max_tokens":  maxTokens,
 		"temperature": req.Temperature,
 		"messages":    req.Messages,
 		"stream":      false,
@@ -417,9 +479,13 @@ func (c *Client) completeAnthropic(ctx context.Context, p model.LLMProvider, req
 }
 
 func (c *Client) streamAnthropic(ctx context.Context, p model.LLMProvider, req CompletionRequest, onDelta func(string) error) (CompletionResult, error) {
+	maxTokens := req.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 16384
+	}
 	payload := map[string]any{
 		"model":       req.Model,
-		"max_tokens":  req.MaxTokens,
+		"max_tokens":  maxTokens,
 		"temperature": req.Temperature,
 		"messages":    req.Messages,
 		"stream":      true,

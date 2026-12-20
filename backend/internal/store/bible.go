@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"storyforge/backend/internal/model"
 )
@@ -537,18 +538,28 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		charNameToID := map[string]string{}
 		charIDs := map[string]bool{}
 
-		rows, err := tx.QueryContext(ctx, `SELECT id, name FROM characters WHERE project_id = ?`, projectID)
+		rows, err := tx.QueryContext(ctx, `SELECT id, name, aliases FROM characters WHERE project_id = ?`, projectID)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var id, name string
-			if err := rows.Scan(&id, &name); err != nil {
+			var id, name, aliasesRaw string
+			if err := rows.Scan(&id, &name, &aliasesRaw); err != nil {
 				rows.Close()
 				return err
 			}
-			charNameToID[name] = id
 			charIDs[id] = true
+			if k := strings.TrimSpace(name); k != "" {
+				charNameToID[k] = id
+			}
+			if nk := normalizeMatchKey(name); nk != "" && charNameToID[nk] == "" {
+				charNameToID[nk] = id
+			}
+			for _, al := range unmarshalStringSlice(aliasesRaw) {
+				if k := strings.TrimSpace(al); k != "" && charNameToID[k] == "" {
+					charNameToID[k] = id
+				}
+			}
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
@@ -563,10 +574,61 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 			if charIDs[raw] {
 				return raw
 			}
-			if id, ok := charNameToID[raw]; ok {
+			if id := charNameToID[strings.TrimSpace(raw)]; id != "" {
+				return id
+			}
+			if id := charNameToID[normalizeMatchKey(raw)]; id != "" {
 				return id
 			}
 			return raw
+		}
+
+		resolveCharID := func(rawID, rawName string) string {
+			if rawID != "" && charIDs[rawID] {
+				return rawID
+			}
+			for _, cand := range []string{rawName, rawID} {
+				k := strings.TrimSpace(cand)
+				if k != "" && charNameToID[k] != "" {
+					return charNameToID[k]
+				}
+				nk := normalizeMatchKey(cand)
+				if nk != "" && charNameToID[nk] != "" {
+					return charNameToID[nk]
+				}
+			}
+			return ""
+		}
+
+		resolveTableRowID := func(table, col, rawID, rawLabel string) string {
+			var found string
+			if rawID != "" {
+				if err := tx.QueryRowContext(ctx,
+					`SELECT id FROM `+table+` WHERE id = ? AND project_id = ? LIMIT 1`,
+					rawID, projectID).Scan(&found); err == nil && found != "" {
+					return found
+				}
+			}
+			for _, cand := range []string{rawLabel, rawID} {
+				k := strings.TrimSpace(cand)
+				if k == "" {
+					continue
+				}
+				if err := tx.QueryRowContext(ctx,
+					`SELECT id FROM `+table+` WHERE `+col+` = ? AND project_id = ? LIMIT 1`,
+					k, projectID).Scan(&found); err == nil && found != "" {
+					return found
+				}
+				nk := normalizeMatchKey(cand)
+				if nk != "" && nk != k {
+					if err := tx.QueryRowContext(ctx,
+						`SELECT id FROM `+table+` WHERE `+col+` = ? AND project_id = ? LIMIT 1`,
+						nk, projectID).Scan(&found); err == nil && found != "" {
+						return found
+					}
+				}
+			}
+			return ""
 		}
 
 		// 1. Characters (create first so newly added characters can own items/skills/events)
@@ -598,26 +660,28 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, u := range patch.CharactersUpdate {
-			if u.ID == "" {
+			targetID := resolveCharID(u.ID, u.Name)
+			if targetID == "" {
+				result.Warnings = append(result.Warnings, "未找到待修改的人物: "+nonEmptyFirst(u.Name, u.ID))
 				continue
 			}
 			var cur model.Character
 			var aliasesRaw string
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, project_id, name, aliases, role, faction, personality, motivation, voice_style, status, location, power_level, knowledge, notes
-				FROM characters WHERE id = ? AND project_id = ?`, u.ID, projectID).Scan(
+				FROM characters WHERE id = ? AND project_id = ?`, targetID, projectID).Scan(
 				&cur.ID, &cur.ProjectID, &cur.Name, &aliasesRaw, &cur.Role, &cur.Faction,
 				&cur.Personality, &cur.Motivation, &cur.VoiceStyle, &cur.Status, &cur.Location,
 				&cur.PowerLevel, &cur.Knowledge, &cur.Notes)
 			if err == sql.ErrNoRows {
-				result.Warnings = append(result.Warnings, "未找到待修改的人物: "+u.ID)
+				result.Warnings = append(result.Warnings, "未找到待修改的人物: "+targetID)
 				continue
 			}
 			if err != nil {
 				return err
 			}
 			cur.Aliases = unmarshalStringSlice(aliasesRaw)
-			if u.Name != "" {
+			if u.Name != "" && normalizeMatchKey(u.Name) != cur.Name {
 				cur.Name = u.Name
 				charNameToID[u.Name] = cur.ID
 			}
@@ -666,7 +730,11 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, id := range dedupeStrings(patch.CharactersDelete) {
-			res, err := tx.ExecContext(ctx, `DELETE FROM characters WHERE id=? AND project_id=?`, id, projectID)
+			targetID := resolveCharID(id, id)
+			if targetID == "" {
+				targetID = id
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM characters WHERE id=? AND project_id=?`, targetID, projectID)
 			if err != nil {
 				return err
 			}
@@ -696,17 +764,19 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, u := range patch.WorldRulesUpdate {
-			if u.ID == "" {
+			targetID := resolveTableRowID("world_rules", "title", u.ID, u.Title)
+			if targetID == "" {
+				result.Warnings = append(result.Warnings, "未找到待修改的世界观铁律: "+nonEmptyFirst(u.Title, u.ID))
 				continue
 			}
 			var cur model.WorldRule
 			var tagsRaw string
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, project_id, category, title, content, priority, tags
-				FROM world_rules WHERE id = ? AND project_id = ?`, u.ID, projectID).Scan(
+				FROM world_rules WHERE id = ? AND project_id = ?`, targetID, projectID).Scan(
 				&cur.ID, &cur.ProjectID, &cur.Category, &cur.Title, &cur.Content, &cur.Priority, &tagsRaw)
 			if err == sql.ErrNoRows {
-				result.Warnings = append(result.Warnings, "未找到待修改的世界观铁律: "+u.ID)
+				result.Warnings = append(result.Warnings, "未找到待修改的世界观铁律: "+targetID)
 				continue
 			}
 			if err != nil {
@@ -716,7 +786,7 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 			if u.Category != "" {
 				cur.Category = u.Category
 			}
-			if u.Title != "" {
+			if u.Title != "" && normalizeMatchKey(u.Title) != cur.Title {
 				cur.Title = u.Title
 			}
 			if u.Content != "" {
@@ -738,7 +808,11 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, id := range dedupeStrings(patch.WorldRulesDelete) {
-			res, err := tx.ExecContext(ctx, `DELETE FROM world_rules WHERE id=? AND project_id=?`, id, projectID)
+			targetID := resolveTableRowID("world_rules", "title", id, id)
+			if targetID == "" {
+				targetID = id
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM world_rules WHERE id=? AND project_id=?`, targetID, projectID)
 			if err != nil {
 				return err
 			}
@@ -770,23 +844,25 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, u := range patch.ItemsUpdate {
-			if u.ID == "" {
+			targetID := resolveTableRowID("items", "name", u.ID, u.Name)
+			if targetID == "" {
+				result.Warnings = append(result.Warnings, "未找到待修改的物品: "+nonEmptyFirst(u.Name, u.ID))
 				continue
 			}
 			var cur model.Item
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, project_id, name, category, grade, description, owner_character_id, location, quantity, status
-				FROM items WHERE id = ? AND project_id = ?`, u.ID, projectID).Scan(
+				FROM items WHERE id = ? AND project_id = ?`, targetID, projectID).Scan(
 				&cur.ID, &cur.ProjectID, &cur.Name, &cur.Category, &cur.Grade, &cur.Description,
 				&cur.OwnerCharacterID, &cur.Location, &cur.Quantity, &cur.Status)
 			if err == sql.ErrNoRows {
-				result.Warnings = append(result.Warnings, "未找到待修改的物品: "+u.ID)
+				result.Warnings = append(result.Warnings, "未找到待修改的物品: "+targetID)
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			if u.Name != "" {
+			if u.Name != "" && normalizeMatchKey(u.Name) != cur.Name {
 				cur.Name = u.Name
 			}
 			if u.Category != "" {
@@ -820,7 +896,11 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, id := range dedupeStrings(patch.ItemsDelete) {
-			res, err := tx.ExecContext(ctx, `DELETE FROM items WHERE id=? AND project_id=?`, id, projectID)
+			targetID := resolveTableRowID("items", "name", id, id)
+			if targetID == "" {
+				targetID = id
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM items WHERE id=? AND project_id=?`, targetID, projectID)
 			if err != nil {
 				return err
 			}
@@ -844,23 +924,25 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, u := range patch.SkillsUpdate {
-			if u.ID == "" {
+			targetID := resolveTableRowID("skills", "name", u.ID, u.Name)
+			if targetID == "" {
+				result.Warnings = append(result.Warnings, "未找到待修改的技能: "+nonEmptyFirst(u.Name, u.ID))
 				continue
 			}
 			var cur model.Skill
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, project_id, name, category, owner_character_id, description, prerequisites, cost_cooldown, proficiency
-				FROM skills WHERE id = ? AND project_id = ?`, u.ID, projectID).Scan(
+				FROM skills WHERE id = ? AND project_id = ?`, targetID, projectID).Scan(
 				&cur.ID, &cur.ProjectID, &cur.Name, &cur.Category, &cur.OwnerCharacterID,
 				&cur.Description, &cur.Prerequisites, &cur.CostCooldown, &cur.Proficiency)
 			if err == sql.ErrNoRows {
-				result.Warnings = append(result.Warnings, "未找到待修改的技能: "+u.ID)
+				result.Warnings = append(result.Warnings, "未找到待修改的技能: "+targetID)
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			if u.Name != "" {
+			if u.Name != "" && normalizeMatchKey(u.Name) != cur.Name {
 				cur.Name = u.Name
 			}
 			if u.Category != "" {
@@ -891,7 +973,11 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, id := range dedupeStrings(patch.SkillsDelete) {
-			res, err := tx.ExecContext(ctx, `DELETE FROM skills WHERE id=? AND project_id=?`, id, projectID)
+			targetID := resolveTableRowID("skills", "name", id, id)
+			if targetID == "" {
+				targetID = id
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM skills WHERE id=? AND project_id=?`, targetID, projectID)
 			if err != nil {
 				return err
 			}
@@ -928,18 +1014,20 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, u := range patch.TimelineUpdate {
-			if u.ID == "" {
+			targetID := resolveTableRowID("timeline_events", "title", u.ID, u.Title)
+			if targetID == "" {
+				result.Warnings = append(result.Warnings, "未找到待修改的时间线事件: "+nonEmptyFirst(u.Title, u.ID))
 				continue
 			}
 			var cur model.TimelineEvent
 			var charRaw string
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, project_id, story_time, sort_order, title, description, location, chapter_id, character_ids, causal_parent_id
-				FROM timeline_events WHERE id = ? AND project_id = ?`, u.ID, projectID).Scan(
+				FROM timeline_events WHERE id = ? AND project_id = ?`, targetID, projectID).Scan(
 				&cur.ID, &cur.ProjectID, &cur.StoryTime, &cur.SortOrder, &cur.Title, &cur.Description,
 				&cur.Location, &cur.ChapterID, &charRaw, &cur.CausalParentID)
 			if err == sql.ErrNoRows {
-				result.Warnings = append(result.Warnings, "未找到待修改的时间线事件: "+u.ID)
+				result.Warnings = append(result.Warnings, "未找到待修改的时间线事件: "+targetID)
 				continue
 			}
 			if err != nil {
@@ -952,7 +1040,7 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 			if u.SortOrder != 0 {
 				cur.SortOrder = u.SortOrder
 			}
-			if u.Title != "" {
+			if u.Title != "" && normalizeMatchKey(u.Title) != cur.Title {
 				cur.Title = u.Title
 			}
 			if u.Description != "" {
@@ -985,7 +1073,11 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, id := range dedupeStrings(patch.TimelineDelete) {
-			res, err := tx.ExecContext(ctx, `DELETE FROM timeline_events WHERE id=? AND project_id=?`, id, projectID)
+			targetID := resolveTableRowID("timeline_events", "title", id, id)
+			if targetID == "" {
+				targetID = id
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM timeline_events WHERE id=? AND project_id=?`, targetID, projectID)
 			if err != nil {
 				return err
 			}
@@ -1021,26 +1113,28 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, u := range patch.HooksUpdate {
-			if u.ID == "" {
+			targetID := resolveTableRowID("plot_hooks", "title", u.ID, u.Title)
+			if targetID == "" {
+				result.Warnings = append(result.Warnings, "未找到待修改的伏笔: "+nonEmptyFirst(u.Title, u.ID))
 				continue
 			}
 			var cur model.PlotHook
 			var relRaw string
 			err := tx.QueryRowContext(ctx, `
 				SELECT id, project_id, title, premise, payoff_timing, status, planted_chapter, last_advanced_chapter, expected_payoff_chapter, resolved_chapter, related_entities, notes
-				FROM plot_hooks WHERE id = ? AND project_id = ?`, u.ID, projectID).Scan(
+				FROM plot_hooks WHERE id = ? AND project_id = ?`, targetID, projectID).Scan(
 				&cur.ID, &cur.ProjectID, &cur.Title, &cur.Premise, &cur.PayoffTiming, &cur.Status,
 				&cur.PlantedChapter, &cur.LastAdvancedChapter, &cur.ExpectedPayoffChapter, &cur.ResolvedChapter,
 				&relRaw, &cur.Notes)
 			if err == sql.ErrNoRows {
-				result.Warnings = append(result.Warnings, "未找到待修改的伏笔: "+u.ID)
+				result.Warnings = append(result.Warnings, "未找到待修改的伏笔: "+targetID)
 				continue
 			}
 			if err != nil {
 				return err
 			}
 			cur.RelatedEntities = unmarshalStringSlice(relRaw)
-			if u.Title != "" {
+			if u.Title != "" && normalizeMatchKey(u.Title) != cur.Title {
 				cur.Title = u.Title
 			}
 			if u.Premise != "" {
@@ -1081,7 +1175,11 @@ func (s *Store) ApplyBiblePatch(ctx context.Context, projectID string, patch mod
 		}
 
 		for _, id := range dedupeStrings(patch.HooksDelete) {
-			res, err := tx.ExecContext(ctx, `DELETE FROM plot_hooks WHERE id=? AND project_id=?`, id, projectID)
+			targetID := resolveTableRowID("plot_hooks", "title", id, id)
+			if targetID == "" {
+				targetID = id
+			}
+			res, err := tx.ExecContext(ctx, `DELETE FROM plot_hooks WHERE id=? AND project_id=?`, targetID, projectID)
 			if err != nil {
 				return err
 			}
@@ -1111,4 +1209,21 @@ func dedupeStrings(in []string) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+func normalizeMatchKey(s string) string {
+	s = strings.TrimSpace(s)
+	for _, sep := range []string{"（", "(", "|", "·"} {
+		if idx := strings.Index(s, sep); idx > 0 {
+			s = strings.TrimSpace(s[:idx])
+		}
+	}
+	return s
+}
+
+func nonEmptyFirst(a, b string) string {
+	if strings.TrimSpace(a) != "" {
+		return a
+	}
+	return b
 }

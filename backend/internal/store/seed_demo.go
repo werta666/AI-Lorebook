@@ -399,5 +399,19 @@ func (s *Store) SeedDemoProject(ctx context.Context) (model.Project, error) {
 		State: model.WalkSessionState{MaxOOC: 5},
 	})
 
+	// 10. Seed 1 Storyline so Storyline Progress Engine is ready out of the box
+	_, _ = s.CreateStoryline(ctx, model.Storyline{
+		ProjectID:    proj.ID,
+		Title:        "执灯阁验油与鬼市血契",
+		Kind:         "main",
+		CharacterIDs: []string{shenYan.ID, zhouXuan.ID, luJiu.ID},
+		CurrentState: "第1章已查实执灯阁灯油掺松脂并避开周玄试探，准备携寒髓丹赴鬼市换火漆拓印",
+		Beats: []model.StoryBeat{
+			{Title: "验出灯油掺假", Done: true, ChapterNumber: 1},
+			{Title: "鬼市听骨换火漆拓印", Done: false},
+			{Title: "查清主峰十年血契买主", Done: false},
+		},
+	})
+
 	return proj, nil
 }

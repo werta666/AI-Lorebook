@@ -53,7 +53,7 @@ const bibleAssistantSystemPrompt = `你是长篇小说「设定圣经 AI 助手�
 
 ## 严格执行规则
 1. **纯问答/建议**：若用户只是提问或讨论、不要求改动设定，请把 "patch" 置为 null 或全部为空数组，直接在 "reply" 中回答。
-2. **修改与删除**：修改（*_update）和删除（*_delete）**必须使用上下文中给定的真实 id**，禁止编造不存在的 id。修改条目时只需填写需要修改的字段（plus 必填 id），未填写的字段后端会自动保留原值。
+2. **修改与删除**：修改（*_update）和删除（*_delete）**必须使用上下文中 [id=...] 给定的真实 id，并同时保留原 name/title**，禁止编造 id。修改人物境界请填在 power_level 字段；修改条目时只需填写需要修改的字段，未填写的字段后端会自动保留原值。
 3. **禁止单批截断（大批量拆分协议）**：
    - 当作者要求一次性新增或拆分大量条目（例如把「七十二根魔神柱 x72」拆分为 72 个独立物品、或批量生成几十个角色/技能/伏笔）时，**单批 JSON 绝对不要超过 20 条新增条目**！
    - 第 1 批同时在 items_delete（或对应 *_delete）中填入原聚合条目的 id，并生成第 1 批 15~20 条独立条目；设置 "has_more": true、"progress_note" 说明当前进度（如 "已完成第 1~18 柱"）、"continuation_hint" 说明下一批应从第几项继续。
@@ -221,6 +221,7 @@ func (o *Orchestrator) RunBibleAssistant(
 
 	var patchPtr *model.BiblePatch
 	if !merged.IsEmpty() {
+		normalizeBiblePatchIDs(&merged, snap, mentions)
 		patchPtr = &merged
 	}
 
@@ -310,7 +311,7 @@ func buildBibleAssistantContext(snap bibleSnapshot, mentions []model.BibleMentio
 		b.WriteString("\n## 人物ID速查表\n")
 		for _, c := range snap.Characters {
 			charNameByID[c.ID] = c.Name
-			fmt.Fprintf(&b, "- [%s] %s (%s)\n", c.ID, c.Name, c.Role)
+			fmt.Fprintf(&b, "- [id=%s] %s | %s | 境界:%s | 势力:%s\n", c.ID, c.Name, c.Role, c.PowerLevel, c.Faction)
 		}
 	}
 
@@ -639,4 +640,143 @@ func summarizeCreatedNames(seen *patchDeduper) string {
 		return "无"
 	}
 	return strings.Join(parts, "; ")
+}
+
+func normalizeBiblePatchIDs(p *model.BiblePatch, snap bibleSnapshot, mentions []model.BibleMention) {
+	if p == nil {
+		return
+	}
+	stripName := func(s string) string {
+		s = strings.TrimSpace(s)
+		for _, sep := range []string{"（", "(", "|", "·"} {
+			if idx := strings.Index(s, sep); idx > 0 {
+				s = strings.TrimSpace(s[:idx])
+			}
+		}
+		return s
+	}
+	singleMentionID := func(scope string) string {
+		var ids []string
+		for _, m := range mentions {
+			if m.Scope == scope && m.EntityID != "" {
+				ids = append(ids, m.EntityID)
+			}
+		}
+		if len(ids) == 1 {
+			return ids[0]
+		}
+		return ""
+	}
+
+	charIDs := map[string]bool{}
+	charNames := map[string]string{}
+	for _, c := range snap.Characters {
+		charIDs[c.ID] = true
+		if k := strings.TrimSpace(c.Name); k != "" {
+			charNames[k] = c.ID
+		}
+		if nk := stripName(c.Name); nk != "" && charNames[nk] == "" {
+			charNames[nk] = c.ID
+		}
+		for _, al := range c.Aliases {
+			if k := strings.TrimSpace(al); k != "" && charNames[k] == "" {
+				charNames[k] = c.ID
+			}
+		}
+	}
+	onlyCharMention := singleMentionID("characters")
+	for i := range p.CharactersUpdate {
+		u := &p.CharactersUpdate[i]
+		if u.ID != "" && charIDs[u.ID] {
+			continue
+		}
+		matched := ""
+		for _, cand := range []string{u.Name, u.ID} {
+			if k := strings.TrimSpace(cand); k != "" && charNames[k] != "" {
+				matched = charNames[k]
+				break
+			}
+			if nk := stripName(cand); nk != "" && charNames[nk] != "" {
+				matched = charNames[nk]
+				break
+			}
+		}
+		if matched == "" && len(p.CharactersUpdate) == 1 && onlyCharMention != "" {
+			matched = onlyCharMention
+		}
+		if matched != "" {
+			u.ID = matched
+		}
+	}
+
+	resolveSlice := func(scope string, curID, label string, pairs [][2]string, totalUpdates int) string {
+		valid := map[string]bool{}
+		byName := map[string]string{}
+		for _, kv := range pairs {
+			valid[kv[0]] = true
+			if k := strings.TrimSpace(kv[1]); k != "" {
+				byName[k] = kv[0]
+			}
+			if nk := stripName(kv[1]); nk != "" && byName[nk] == "" {
+				byName[nk] = kv[0]
+			}
+		}
+		if curID != "" && valid[curID] {
+			return curID
+		}
+		for _, cand := range []string{label, curID} {
+			if k := strings.TrimSpace(cand); k != "" && byName[k] != "" {
+				return byName[k]
+			}
+			if nk := stripName(cand); nk != "" && byName[nk] != "" {
+				return byName[nk]
+			}
+		}
+		if totalUpdates == 1 {
+			if only := singleMentionID(scope); only != "" {
+				return only
+			}
+		}
+		return curID
+	}
+
+	rulePairs := make([][2]string, 0, len(snap.Rules))
+	for _, r := range snap.Rules {
+		rulePairs = append(rulePairs, [2]string{r.ID, r.Title})
+	}
+	for i := range p.WorldRulesUpdate {
+		p.WorldRulesUpdate[i].ID = resolveSlice("rules", p.WorldRulesUpdate[i].ID, p.WorldRulesUpdate[i].Title, rulePairs, len(p.WorldRulesUpdate))
+	}
+
+	itemPairs := make([][2]string, 0, len(snap.Items))
+	for _, it := range snap.Items {
+		itemPairs = append(itemPairs, [2]string{it.ID, it.Name})
+	}
+	for i := range p.ItemsUpdate {
+		p.ItemsUpdate[i].ID = resolveSlice("items", p.ItemsUpdate[i].ID, p.ItemsUpdate[i].Name, itemPairs, len(p.ItemsUpdate))
+	}
+
+	skillPairs := make([][2]string, 0, len(snap.Skills))
+	for _, sk := range snap.Skills {
+		skillPairs = append(skillPairs, [2]string{sk.ID, sk.Name})
+	}
+	for i := range p.SkillsUpdate {
+		p.SkillsUpdate[i].ID = resolveSlice("skills", p.SkillsUpdate[i].ID, p.SkillsUpdate[i].Name, skillPairs, len(p.SkillsUpdate))
+	}
+
+	tlPairs := make([][2]string, 0, len(snap.Timeline))
+	for _, ev := range snap.Timeline {
+		tlPairs = append(tlPairs, [2]string{ev.ID, ev.Title})
+	}
+	for i := range p.TimelineUpdate {
+		p.TimelineUpdate[i].ID = resolveSlice("timeline", p.TimelineUpdate[i].ID, p.TimelineUpdate[i].Title, tlPairs, len(p.TimelineUpdate))
+	}
+
+	hkPairs := make([][2]string, 0, len(snap.Hooks))
+	for _, hk := range snap.Hooks {
+		hkPairs = append(hkPairs, [2]string{hk.ID, hk.Title})
+	}
+	for i := range p.HooksUpdate {
+		p.HooksUpdate[i].ID = resolveSlice("hooks", p.HooksUpdate[i].ID, p.HooksUpdate[i].Title, hkPairs, len(p.HooksUpdate))
+	}
 }

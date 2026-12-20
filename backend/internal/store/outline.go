@@ -134,6 +134,26 @@ func (s *Store) ListChapters(ctx context.Context, projectID string) ([]model.Cha
 	return out, rows.Err()
 }
 
+// ListChapterMetas fetches chapter metadata without large draft_content/canon_content columns.
+func (s *Store) ListChapterMetas(ctx context.Context, projectID string) ([]model.Chapter, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, project_id, volume_id, chapter_number, title, outline, memo, '' AS draft_content, '' AS canon_content, summary, word_count, status, bound_entities, audit_report, pending_diff, updated_at
+		FROM chapters WHERE project_id = ? ORDER BY chapter_number ASC, updated_at ASC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Chapter{}
+	for rows.Next() {
+		ch, err := scanChapter(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) GetChapter(ctx context.Context, id string) (model.Chapter, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, project_id, volume_id, chapter_number, title, outline, memo, draft_content, canon_content, summary, word_count, status, bound_entities, audit_report, pending_diff, updated_at

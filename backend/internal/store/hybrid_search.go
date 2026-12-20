@@ -34,9 +34,51 @@ func (s *Store) SearchChaptersHybrid(ctx context.Context, projectID, query strin
 
 	// Expand query with matching entity aliases/descriptions from Story Bible
 	expandedTerms, matchedAlias := s.expandQueryFromBible(ctx, projectID, q)
-	chapters, err := s.ListChapters(ctx, projectID)
-	if err != nil {
+	metas, err := s.ListChapterMetas(ctx, projectID)
+	if err != nil || len(metas) == 0 {
 		return exactHits, nil
+	}
+
+	var chapters []model.Chapter
+	if len(metas) <= 30 {
+		chapters, err = s.ListChapters(ctx, projectID)
+		if err != nil {
+			return exactHits, nil
+		}
+	} else {
+		// Bounded FTS5/LIKE candidate recall to avoid full-book body reads & TF-IDF scans on long books.
+		seenID := make(map[string]bool, 30)
+		var candIDs []string
+		addCand := func(id string) {
+			if id == "" || seenID[id] || len(candIDs) >= 30 {
+				return
+			}
+			seenID[id] = true
+			candIDs = append(candIDs, id)
+		}
+		for _, h := range exactHits {
+			addCand(h.ChapterID)
+		}
+		for i, term := range expandedTerms {
+			if i >= 4 || len(candIDs) >= 30 {
+				break
+			}
+			if extraHits, eerr := s.SearchChapters(ctx, projectID, term, 15); eerr == nil {
+				for _, h := range extraHits {
+					addCand(h.ChapterID)
+				}
+			}
+		}
+		if len(candIDs) > 0 {
+			for _, id := range candIDs {
+				if ch, gerr := s.GetChapter(ctx, id); gerr == nil {
+					chapters = append(chapters, ch)
+				}
+			}
+		} else {
+			start := max(0, len(metas)-30)
+			chapters = metas[start:]
+		}
 	}
 	if len(chapters) == 0 {
 		return exactHits, nil

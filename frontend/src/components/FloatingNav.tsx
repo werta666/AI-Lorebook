@@ -12,13 +12,7 @@ import {
   X,
 } from "lucide-react";
 import type { Project } from "../api/types";
-import { type TabKey, type UiTheme, useAppStore } from "../store/useAppStore";
-
-const THEME_OPTIONS: { key: UiTheme; label: string; swatch: string }[] = [
-  { key: "dark", label: "曜石", swatch: "#181B20" },
-  { key: "linen", label: "瓷白", swatch: "#F1F3F5" },
-  { key: "forest", label: "玄青", swatch: "#16211E" },
-];
+import { type TabKey, useAppStore } from "../store/useAppStore";
 
 const NAV_ITEMS: {
   key: TabKey;
@@ -39,7 +33,7 @@ const NAV_ITEMS: {
 ];
 
 export function FloatingNav({ projects }: { projects: Project[] }) {
-  const { activeTab, setTab, uiTheme, setUiTheme, currentProjectId, setProjectId, notify } = useAppStore();
+  const { activeTab, setTab, currentProjectId, setProjectId, notify } = useAppStore();
   const [open, setOpen] = useState(false);
   const dockRef = useRef<HTMLDivElement>(null);
 
@@ -72,18 +66,18 @@ export function FloatingNav({ projects }: { projects: Project[] }) {
       {open && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[2px] transition-opacity duration-200"
+          className="fixed inset-0 z-30 bg-black/10 backdrop-blur-[1px] transition-opacity duration-200"
         />
       )}
 
-      <div ref={dockRef} className="fixed top-1/2 left-3.5 z-40 -translate-y-1/2 select-none">
+      <div ref={dockRef} className="fixed top-1/2 left-1.5 z-40 -translate-y-1/2 select-none md:left-3">
         {!open ? (
           <button
             type="button"
             onClick={() => setOpen(true)}
             aria-label="展开导航菜单"
             title={`${activeItem.label} · 点击展开工作台`}
-            className="lb-tactile-card group relative flex flex-col items-center gap-2 rounded-[20px] border border-[var(--lb-border)] bg-[var(--lb-surface)]/92 px-2.5 py-3 text-[var(--lb-ink-muted)] backdrop-blur-xl transition-all duration-200 hover:border-[var(--lb-ai-border)] hover:text-[var(--lb-ink)]"
+            className="lb-tactile-card group relative flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-surface)]/95 px-2 py-2.5 text-[var(--lb-ink-muted)] backdrop-blur-xl transition-all duration-200 hover:border-[var(--lb-ai-border)] hover:text-[var(--lb-ink)] md:gap-2 md:rounded-[20px] md:px-2.5 md:py-3"
           >
             <span className="absolute top-3.5 left-0 h-4 w-[3px] rounded-r-full bg-[var(--lb-ai)] transition-all duration-200 group-hover:h-6" />
             <ActiveIcon className="h-4.5 w-4.5 text-[var(--lb-ai)] transition-transform duration-150 group-hover:scale-105" />
@@ -192,29 +186,10 @@ export function FloatingNav({ projects }: { projects: Project[] }) {
               })}
             </nav>
 
-            {/* Footer Theme Pill Switcher */}
+            {/* Footer Hint */}
             <div className="mt-3 flex items-center justify-between border-t border-[var(--lb-border)] pt-2.5 text-[11px] text-[var(--lb-ink-soft)]">
-              <span>Esc 收起</span>
-              <div className="flex items-center gap-1 rounded-full bg-[var(--lb-elevated)] p-0.5">
-                {THEME_OPTIONS.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setUiTheme(t.key)}
-                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
-                      uiTheme === t.key
-                        ? "bg-[var(--lb-ai-soft)] text-[var(--lb-ai-ink)]"
-                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-                    }`}
-                  >
-                    <span
-                      style={{ backgroundColor: t.swatch }}
-                      className="h-2 w-2 rounded-full border border-white/25"
-                    />
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+              <span>Esc 或点击空白处收起</span>
+              <span className="rounded bg-[var(--lb-elevated)] px-1.5 py-0.5 text-[10px]">Ctrl K 速查</span>
             </div>
           </div>
         )}

@@ -17,10 +17,6 @@ import {
   Network,
   Package,
   PackageCheck,
-  PanelLeft,
-  PanelLeftClose,
-  PanelRight,
-  PanelRightClose,
   Plus,
   RotateCcw,
   Send,
@@ -619,14 +615,6 @@ export function WalkPage({ project }: { project: Project | null }) {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setShowLeft(false)}
-            title="收起左侧栏"
-            className="rounded-lg p-1.5 text-[var(--lb-ink-soft)] transition hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto divide-y divide-[var(--lb-border)] text-xs">
@@ -783,6 +771,42 @@ export function WalkPage({ project }: { project: Project | null }) {
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                    {(walkContext.storylines?.length ?? 0) > 0 && (
+                      <div className="divide-y divide-[var(--lb-border)] border-t border-[var(--lb-border)] pt-2">
+                        {(walkContext.storylines ?? []).map((sl) => (
+                          <div key={sl.id} className="py-2 first:pt-0 last:pb-0 space-y-1">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="truncate font-semibold text-[var(--lb-ink)]">{sl.title}</span>
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  sl.progress >= 100 ? "lb-chip-green" : "lb-chip-blue"
+                                }`}
+                              >
+                                {sl.progress}%
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {(sl.beats ?? []).map((b, idx) => (
+                                <span
+                                  key={`${sl.id}-wk-b-${idx}`}
+                                  className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                                    b.done ? "lb-chip-green line-through opacity-75" : "lb-chip-neutral"
+                                  }`}
+                                >
+                                  {b.done ? "✓ " : "○ "}
+                                  {b.title}
+                                </span>
+                              ))}
+                            </div>
+                            {sl.current_state && (
+                              <p className="line-clamp-2 text-[10px] text-[var(--lb-ink-muted)]">
+                                现状：{sl.current_state}
+                              </p>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
@@ -1087,30 +1111,6 @@ export function WalkPage({ project }: { project: Project | null }) {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setShowLeft((v) => !v)}
-                  title={showLeft ? "收起左侧场次与档案" : "展开左侧场次与档案"}
-                  className={`rounded-lg border p-1.5 transition ${
-                    showLeft
-                      ? "lb-chip-blue"
-                      : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-                  }`}
-                >
-                  <PanelLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowRight((v) => !v)}
-                  title={showRight ? "收起右侧成片与提炼" : "展开右侧成片与提炼"}
-                  className={`rounded-lg border p-1.5 transition ${
-                    showRight
-                      ? "lb-chip-blue"
-                      : "border-[var(--lb-border)] bg-[var(--lb-elevated)] text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-                  }`}
-                >
-                  <PanelRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     if (isFocusMode) {
                       setShowLeft(true);
@@ -1179,32 +1179,8 @@ export function WalkPage({ project }: { project: Project | null }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {/* Sidebar Collapse & Focus Mode Controls */}
+                {/* Focus Mode Control */}
                 <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setShowLeft((v) => !v)}
-                    title={showLeft ? "收起左侧场次与档案" : "展开左侧场次与档案"}
-                    className={`rounded-lg p-1.5 transition ${
-                      showLeft
-                        ? "bg-[var(--lb-ai)] text-white"
-                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-                    }`}
-                  >
-                    <PanelLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowRight((v) => !v)}
-                    title={showRight ? "收起右侧成片与提炼" : "展开右侧成片与提炼"}
-                    className={`rounded-lg p-1.5 transition ${
-                      showRight
-                        ? "bg-[var(--lb-ai)] text-white"
-                        : "text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
-                    }`}
-                  >
-                    <PanelRight className="h-3.5 w-3.5" />
-                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1491,14 +1467,6 @@ export function WalkPage({ project }: { project: Project | null }) {
               <PackageCheck className="h-3.5 w-3.5" /> 提炼设定
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowRight(false)}
-            title="收起右侧栏"
-            className="rounded-lg p-1.5 text-[var(--lb-ink-soft)] transition hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
-          >
-            <PanelRightClose className="h-4 w-4" />
-          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto divide-y divide-[var(--lb-border)] text-xs">

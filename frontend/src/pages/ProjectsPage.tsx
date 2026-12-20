@@ -8,9 +8,12 @@ import {
   Database,
   Download,
   ListTree,
+  Loader2,
+  MoreHorizontal,
   Network,
   Pencil,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
   Upload,
@@ -31,11 +34,20 @@ interface ProjectMetrics {
   activeHooks: number;
 }
 
-const THEME_OPTIONS: { key: UiTheme; label: string; swatch: string }[] = [
-  { key: "dark", label: "曜石黑", swatch: "#181B20" },
-  { key: "linen", label: "雅川瓷白", swatch: "#F1F3F5" },
-  { key: "forest", label: "雅丹玄青", swatch: "#16211E" },
+const THEME_OPTIONS: { key: UiTheme; label: string; swatch: string; ring: string }[] = [
+  { key: "dark", label: "曜石黑", swatch: "#181B20", ring: "border-slate-500/70" },
+  { key: "linen", label: "雅川瓷白", swatch: "#F8FAFC", ring: "border-slate-400" },
+  { key: "forest", label: "雅丹玄青", swatch: "#1E6B56", ring: "border-emerald-300/60" },
 ];
+
+function splitGenreTags(genre: string | undefined): string[] {
+  if (!genre?.trim()) return ["长篇"];
+  return genre
+    .split(/[+·/、，,\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
 
 type DraftPreviewTab = "rules" | "characters" | "items" | "skills" | "timeline" | "hooks" | "volumes";
 
@@ -138,10 +150,18 @@ export function ProjectsPage({
   const [draftTab, setDraftTab] = useState<DraftPreviewTab>("rules");
   const [styleCloneTarget, setStyleCloneTarget] = useState<Project | null>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [titleError, setTitleError] = useState("");
   const [hasProviders, setHasProviders] = useState<boolean | null>(null);
   const [dismissProviderTip, setDismissProviderTip] = useState(false);
   const [seedingDemo, setSeedingDemo] = useState(false);
+  const [ideatePrompt, setIdeatePrompt] = useState("");
+  const [ideating, setIdeating] = useState(false);
+  const [prevEditingBackup, setPrevEditingBackup] = useState<Partial<Project> | null>(null);
   const downloadMenuRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api
@@ -155,12 +175,25 @@ export function ProjectsPage({
       if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target as Node)) {
         setDownloadMenuOpen(false);
       }
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
     };
-    if (downloadMenuOpen) {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDownloadMenuOpen(false);
+        setMoreMenuOpen(false);
+      }
+    };
+    if (downloadMenuOpen || moreMenuOpen) {
       window.addEventListener("mousedown", onDocClick);
+      window.addEventListener("keydown", onKey);
     }
-    return () => window.removeEventListener("mousedown", onDocClick);
-  }, [downloadMenuOpen]);
+    return () => {
+      window.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [downloadMenuOpen, moreMenuOpen]);
 
   useEffect(() => {
     if (projects.length === 0) return;
@@ -207,9 +240,11 @@ export function ProjectsPage({
 
   const handleSaveProject = async () => {
     if (!editing.title?.trim()) {
-      notify("请填写书名", "error");
+      setTitleError("请填写作品书名");
+      document.getElementById("project-title-input")?.focus();
       return;
     }
+    setTitleError("");
     try {
       if (editing.id) {
         await api.updateProject(editing.id, editing);
@@ -229,10 +264,18 @@ export function ProjectsPage({
     }
   };
 
-  const handleDelete = async (id: string, title: string) => {
-    if (!confirm(`确定删除作品「${title}」及其全部设定与章节？`)) return;
+  const requestDelete = (p: Project) => {
+    setMoreMenuOpen(false);
+    setDeleteTarget(p);
+    setDeleteConfirmText("");
+  };
+
+  const confirmDeleteProject = async () => {
+    if (!deleteTarget || deleteConfirmText.trim() !== deleteTarget.title.trim()) return;
     try {
-      await api.deleteProject(id);
+      await api.deleteProject(deleteTarget.id);
+      setDeleteTarget(null);
+      setDeleteConfirmText("");
       notify("作品已删除", "success");
       await onRefresh();
     } catch (e) {
@@ -290,6 +333,8 @@ export function ProjectsPage({
   };
 
   const openTemplateCreate = (tpl?: (typeof GENRE_TEMPLATES)[number]) => {
+    setIdeatePrompt("");
+    setPrevEditingBackup(null);
     setEditing({
       title: "",
       genre: tpl?.genre ?? "东方仙侠悬疑",
@@ -301,6 +346,44 @@ export function ProjectsPage({
       brief: tpl?.brief ?? "",
     });
     setCreateOpen(true);
+  };
+
+  const handleIdeateProject = async () => {
+    if (!ideatePrompt.trim() && !editing.title?.trim() && !editing.genre?.trim() && !editing.brief?.trim()) {
+      notify("请先输入一段灵感想法，或填好书名/题材后再让 AI 扩写", "info");
+      return;
+    }
+    setIdeating(true);
+    try {
+      const generated = await api.aiProjectIdeate({
+        idea: ideatePrompt.trim(),
+        title: editing.title,
+        genre: editing.genre,
+        tone: editing.tone,
+        pov: editing.pov,
+        target_words: editing.target_words,
+        prohibitions: editing.prohibitions,
+        style_guide: editing.style_guide,
+        brief: editing.brief,
+      });
+      setPrevEditingBackup({ ...editing });
+      setEditing((prev) => ({
+        ...prev,
+        title: generated.title || prev.title || "",
+        genre: generated.genre || prev.genre || "",
+        tone: generated.tone || prev.tone || "",
+        pov: generated.pov || prev.pov || "",
+        target_words: generated.target_words || prev.target_words || 3000,
+        prohibitions: generated.prohibitions || prev.prohibitions || "",
+        style_guide: generated.style_guide || prev.style_guide || "",
+        brief: generated.brief || prev.brief || "",
+      }));
+      notify("AI 已生成专业立项设定并覆盖到下方表单，可继续修改或创建", "success");
+    } catch (e) {
+      notify((e as Error).message, "error");
+    } finally {
+      setIdeating(false);
+    }
   };
 
   const spotlight = projects.find((p) => p.id === currentProjectId) ?? projects[0] ?? null;
@@ -348,7 +431,7 @@ export function ProjectsPage({
                 >
                   <span
                     style={{ backgroundColor: t.swatch }}
-                    className="h-2.5 w-2.5 rounded-full border border-white/25"
+                    className={`h-2.5 w-2.5 rounded-full border ${t.ring}`}
                   />
                   {t.label}
                 </button>
@@ -558,8 +641,8 @@ export function ProjectsPage({
           const commitPct = m && m.chapters > 0 ? Math.round((m.committed / m.chapters) * 100) : 0;
 
           return (
-            <section className="lb-tactile-card overflow-hidden rounded-[24px] border border-[var(--lb-border)] bg-[var(--lb-surface)]">
-              <div className="grid lg:grid-cols-12">
+            <section className="lb-tactile-card w-full min-w-0 overflow-hidden rounded-2xl border border-[var(--lb-border)] bg-[var(--lb-surface)]">
+              <div className="grid min-w-0 lg:grid-cols-12">
                 {/* Left Hardcover Book Cover */}
                 <div
                   className={`relative flex min-h-[260px] flex-col justify-between bg-gradient-to-br ${cover.bg} p-7 pl-9 text-white lg:col-span-4`}
@@ -602,32 +685,52 @@ export function ProjectsPage({
                           正在执笔
                         </span>
                         {spotlight.prohibitions && (
-                          <span className="truncate max-w-md text-[11px] text-[var(--lb-ink-soft)]">
+                          <span
+                            title={spotlight.prohibitions}
+                            className="max-w-full truncate text-[11px] text-[var(--lb-ink-soft)] sm:max-w-md"
+                          >
                             禁忌：{spotlight.prohibitions}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
                           onClick={() => {
                             setEditing(spotlight);
+                            setTitleError("");
                             setCreateOpen(true);
                           }}
                           title="编辑作品信息"
+                          aria-label={`编辑 ${spotlight.title}`}
                           className="rounded-lg p-2 text-[var(--lb-ink-muted)] transition hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(spotlight.id, spotlight.title)}
-                          title="删除作品"
-                          className="rounded-lg p-2 text-[var(--lb-ink-soft)] transition hover:bg-rose-500/15 hover:text-rose-400"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div ref={moreMenuRef} className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setMoreMenuOpen((v) => !v)}
+                            title="更多操作"
+                            aria-label="更多操作"
+                            aria-expanded={moreMenuOpen}
+                            className="rounded-lg p-2 text-[var(--lb-ink-muted)] transition hover:bg-[var(--lb-elevated)] hover:text-[var(--lb-ink)]"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+                          {moreMenuOpen && (
+                            <div className="lb-tactile-card absolute top-full right-0 z-30 mt-1.5 w-36 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] p-1 shadow-xl">
+                              <button
+                                type="button"
+                                onClick={() => requestDelete(spotlight)}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-rose-500 hover:bg-rose-500/10"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> 删除此作品
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -775,11 +878,18 @@ export function ProjectsPage({
                   <div className={`h-1.5 w-full bg-gradient-to-r ${cover.bg}`} />
                   <div className="flex flex-1 flex-col justify-between p-5">
                     <div>
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <h3 className="sf-serif text-lg font-bold text-[var(--lb-ink)]">{p.title}</h3>
-                        <span className="shrink-0 rounded-md bg-[var(--lb-elevated)] px-2 py-0.5 text-[11px] text-[var(--lb-ink-muted)]">
-                          {p.genre || "长篇"}
-                        </span>
+                        <div className="flex max-w-full flex-wrap justify-end gap-1">
+                          {splitGenreTags(p.genre).map((tag) => (
+                            <span
+                              key={tag}
+                              className="shrink-0 whitespace-nowrap rounded-md bg-[var(--lb-elevated)] px-2 py-0.5 text-[10px] text-[var(--lb-ink-muted)]"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                       <p className="sf-tabular mt-1 text-[11px] text-[var(--lb-ink-soft)]">
                         {m ? `${m.committed}/${m.chapters} 章 · ${m.words} 字 · ${m.entities} 设定` : `${p.pov} · ${p.target_words} 字/章`}
@@ -811,15 +921,20 @@ export function ProjectsPage({
                         type="button"
                         onClick={() => {
                           setEditing(p);
+                          setTitleError("");
                           setCreateOpen(true);
                         }}
+                        aria-label={`编辑 ${p.title}`}
+                        title="编辑作品"
                         className="ml-auto rounded-lg p-1.5 text-[var(--lb-ink-soft)] hover:text-[var(--lb-ink)]"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDelete(p.id, p.title)}
+                        onClick={() => requestDelete(p)}
+                        aria-label={`删除 ${p.title}`}
+                        title="删除作品"
                         className="rounded-lg p-1.5 text-[var(--lb-ink-soft)] hover:text-rose-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -876,13 +991,68 @@ export function ProjectsPage({
       {/* Create / Edit Project Modal */}
       <Modal
         open={createOpen}
-        title={editing.id ? "编辑作品设定" : "立项新作品（支持题材模板）"}
-        onClose={() => setCreateOpen(false)}
+        title={editing.id ? "编辑作品设定" : "立项新作品（支持 AI 灵感立项助手）"}
+        onClose={() => {
+          setCreateOpen(false);
+          setIdeatePrompt("");
+          setPrevEditingBackup(null);
+        }}
+        wide
       >
         <div className="space-y-3">
+          {/* AI Idea-Expansion Assistant */}
+          <div className="rounded-2xl border border-[var(--lb-ai-border)] bg-[var(--lb-elevated)] p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--lb-ai-ink)]">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--lb-ai)]" />
+                AI 立项灵感助手（输入脑洞想法，一键补全专业设定并覆盖表单）
+              </span>
+              {prevEditingBackup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(prevEditingBackup);
+                    setPrevEditingBackup(null);
+                    notify("已撤销 AI 覆盖，恢复上次表单内容", "info");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--lb-ink-muted)] hover:text-[var(--lb-ink)]"
+                >
+                  <RotateCcw className="h-3 w-3" /> 撤销覆盖
+                </button>
+              )}
+            </div>
+            <textarea
+              rows={2}
+              value={ideatePrompt}
+              onChange={(e) => setIdeatePrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !ideating) {
+                  e.preventDefault();
+                  void handleIdeateProject();
+                }
+              }}
+              placeholder="说说你的脑洞：例如「现代外卖员每送一单都会收到死人的冥币打赏，必须用它们在午夜便利店买命，偏民俗诡异风」..."
+              className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-surface)] px-3 py-2 text-xs text-[var(--lb-ink)] placeholder:text-[var(--lb-ink-soft)] focus:border-[var(--lb-ai)] focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--lb-ink-soft)]">
+                会自动结合你已填的书名/题材深化，并生成简报、禁忌与文风规范（Ctrl+Enter 触发）
+              </span>
+              <button
+                type="button"
+                disabled={ideating}
+                onClick={() => void handleIdeateProject()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lb-ai)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--lb-ai-hover)] disabled:opacity-50"
+              >
+                {ideating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {ideating ? "正在补全设定..." : "AI 扩写并覆盖表单"}
+              </button>
+            </div>
+          </div>
+
           {!editing.id && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <span className="mb-1.5 block text-xs font-medium text-slate-600">快速填充题材模板：</span>
+            <div className="rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] p-3">
+              <span className="mb-1.5 block text-xs font-medium text-[var(--lb-ink-muted)]">或快速填充题材模板：</span>
               <div className="flex flex-wrap gap-1.5">
                 {GENRE_TEMPLATES.map((tpl) => (
                   <button
@@ -898,7 +1068,7 @@ export function ProjectsPage({
                         brief: tpl.brief,
                       })
                     }
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-[var(--lb-ai-border)]"
+                    className="rounded-lg border border-[var(--lb-border)] bg-[var(--lb-surface)] px-2.5 py-1 text-xs font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
                   >
                     {tpl.label}
                   </button>
@@ -907,69 +1077,108 @@ export function ProjectsPage({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">书名 *</label>
+              <label htmlFor="project-title-input" className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">
+                书名 *
+              </label>
               <input
+                id="project-title-input"
                 value={editing.title ?? ""}
-                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
+                onChange={(e) => {
+                  setEditing({ ...editing, title: e.target.value });
+                  if (titleError) setTitleError("");
+                }}
+                aria-invalid={Boolean(titleError)}
+                className={`w-full rounded-xl border bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:outline-none ${
+                  titleError
+                    ? "border-rose-500 focus:border-rose-500"
+                    : "border-[var(--lb-border)] focus:border-[var(--lb-ai)]"
+                }`}
                 placeholder="例如：青冥录"
               />
+              {titleError && <p className="mt-1 text-[11px] font-medium text-rose-500">{titleError}</p>}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">题材</label>
+              <label htmlFor="project-genre-input" className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">
+                题材
+              </label>
               <input
+                id="project-genre-input"
                 value={editing.genre ?? ""}
                 onChange={(e) => setEditing({ ...editing, genre: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">叙事视角</label>
+              <label htmlFor="project-pov-input" className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">
+                叙事视角
+              </label>
               <input
+                id="project-pov-input"
                 value={editing.pov ?? ""}
                 onChange={(e) => setEditing({ ...editing, pov: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">单章目标字数</label>
+              <label htmlFor="project-words-input" className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">
+                单章目标字数
+              </label>
               <input
+                id="project-words-input"
                 type="number"
                 value={editing.target_words ?? 3000}
                 onChange={(e) => setEditing({ ...editing, target_words: Number(e.target.value) })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
               />
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">基调</label>
+            <label className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">基调</label>
             <input
               value={editing.tone ?? ""}
               onChange={(e) => setEditing({ ...editing, tone: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
+              className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">作品禁忌</label>
+            <label className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">作品禁忌</label>
             <input
               value={editing.prohibitions ?? ""}
               onChange={(e) => setEditing({ ...editing, prohibitions: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
+              className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">创作简报 / 核心灵感</label>
+            <label className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">创作简报 / 核心灵感</label>
             <textarea
               rows={3}
               value={editing.brief ?? ""}
               onChange={(e) => setEditing({ ...editing, brief: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[var(--lb-ai)] focus:outline-none"
+              className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:border-[var(--lb-ai)] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--lb-ink-muted)]">文风规范（可选）</label>
+            <textarea
+              rows={2}
+              value={editing.style_guide ?? ""}
+              onChange={(e) => setEditing({ ...editing, style_guide: e.target.value })}
+              placeholder="例如：动作与器物细节驱动情绪，对话含潜台词，禁止空泛抒情..."
+              className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-xs text-[var(--lb-ink)] placeholder:text-[var(--lb-ink-soft)] focus:border-[var(--lb-ai)] focus:outline-none"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setCreateOpen(false);
+                setIdeatePrompt("");
+                setPrevEditingBackup(null);
+              }}
+              className="rounded-xl border border-[var(--lb-border)] px-4 py-2 text-sm text-[var(--lb-ink)]"
+            >
               取消
             </button>
             <button
@@ -1110,6 +1319,55 @@ export function ProjectsPage({
           onApplied={onRefresh}
         />
       )}
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="确认删除作品"
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteConfirmText("");
+        }}
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-[var(--lb-ink-muted)]">
+              此操作将永久删除作品「<span className="font-semibold text-[var(--lb-ink)]">{deleteTarget.title}</span>」及其全部设定圣经、关系拓扑与章节正稿，无法恢复。
+            </p>
+            <div>
+              <label htmlFor="delete-project-confirm" className="mb-1.5 block text-xs font-medium text-[var(--lb-ink-muted)]">
+                请输入完整书名以确认删除：
+              </label>
+              <input
+                id="delete-project-confirm"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder={deleteTarget.title}
+                className="w-full rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-3 py-2 text-sm text-[var(--lb-ink)] focus:border-rose-500 focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmText("");
+                }}
+                className="rounded-xl border border-[var(--lb-border)] px-4 py-2 text-xs font-medium text-[var(--lb-ink)]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={deleteConfirmText.trim() !== deleteTarget.title.trim()}
+                onClick={() => void confirmDeleteProject()}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-40"
+              >
+                永久删除
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

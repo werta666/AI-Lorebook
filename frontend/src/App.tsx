@@ -7,6 +7,7 @@ import { BookRibbon } from "./components/BookRibbon";
 import { CommandPalette } from "./components/CommandPalette";
 import { BackgroundTaskOrb } from "./components/BackgroundTaskOrb";
 import { BibleAssistantWidget } from "./components/BibleAssistantWidget";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { BiblePage } from "./pages/BiblePage";
 import { TopologyPage } from "./pages/TopologyPage";
@@ -17,7 +18,7 @@ import { StudioPage } from "./pages/StudioPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export default function App() {
-  const { activeTab, currentProjectId, setProjectId, toast, clearToast } = useAppStore();
+  const { activeTab, setTab, currentProjectId, setProjectId, syncFromUrl, toast, clearToast } = useAppStore();
   const [projects, setProjects] = useState<Project[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -39,6 +40,12 @@ export default function App() {
   useEffect(() => {
     void reloadProjects();
   }, []);
+
+  useEffect(() => {
+    const onPop = () => syncFromUrl();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [syncFromUrl]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -64,20 +71,22 @@ export default function App() {
       <main
         className={
           isFullBleed
-            ? "w-full pl-[72px]"
-            : "mx-auto w-full max-w-[1440px] py-6 pr-6 pl-20 md:pr-10 md:pl-24"
+            ? "w-full pl-12 md:pl-[68px]"
+            : "mx-auto w-full max-w-[1440px] py-5 pr-4 pl-14 sm:py-6 sm:pr-6 sm:pl-20 md:pr-10 md:pl-24"
         }
       >
-        {activeTab === "projects" && (
-          <ProjectsPage projects={projects} onRefresh={reloadProjects} />
-        )}
-        {activeTab === "bible" && <BiblePage project={currentProject} />}
-        {activeTab === "topology" && <TopologyPage project={currentProject} />}
-        {activeTab === "outline" && <OutlinePage project={currentProject} />}
-        {activeTab === "logic" && <LogicTreePage project={currentProject} />}
-        {activeTab === "walk" && <WalkPage project={currentProject} />}
-        {activeTab === "studio" && <StudioPage project={currentProject} />}
-        {activeTab === "settings" && <SettingsPage project={currentProject} />}
+        <ErrorBoundary key={`${activeTab}-${currentProjectId}`} onResetToShelf={() => setTab("projects")}>
+          {activeTab === "projects" && (
+            <ProjectsPage projects={projects} onRefresh={reloadProjects} />
+          )}
+          {activeTab === "bible" && <BiblePage project={currentProject} />}
+          {activeTab === "topology" && <TopologyPage project={currentProject} />}
+          {activeTab === "outline" && <OutlinePage project={currentProject} />}
+          {activeTab === "logic" && <LogicTreePage project={currentProject} />}
+          {activeTab === "walk" && <WalkPage project={currentProject} />}
+          {activeTab === "studio" && <StudioPage project={currentProject} />}
+          {activeTab === "settings" && <SettingsPage project={currentProject} />}
+        </ErrorBoundary>
       </main>
 
       <BackgroundTaskOrb />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ReactFlow,
   Background,
@@ -19,6 +19,7 @@ import {
   type NodeProps,
   type EdgeProps,
   type Connection,
+  type ReactFlowInstance,
 } from "@xyflow/react";
 import {
   Anchor,
@@ -419,7 +420,9 @@ export function TopologyPage({ project }: { project: Project | null }) {
   const { notify, uiTheme, bibleVersion } = useAppStore();
   const currentProjectId = project?.id ?? "";
   const aiColor = uiTheme === "forest" ? "#1e8a6e" : uiTheme === "linen" ? "#0a59f7" : "#256ef4";
-  const dotColor = uiTheme === "linen" ? "#cfc8b8" : "#303642";
+  const dotColor = uiTheme === "linen" ? "#b8c2cf" : "#303642";
+  const rfInstanceRef = useRef<ReactFlowInstance<Node<LoreNodeData>, Edge<LoreEdgeData>> | null>(null);
+  const autoFittedKeyRef = useRef("");
 
   const [graph, setGraph] = useState<TopologyGraph>({ nodes: [], edges: [] });
   const [loading, setLoading] = useState(false);
@@ -586,6 +589,12 @@ export function TopologyPage({ project }: { project: Project | null }) {
 
     setRfNodes(nextNodes);
     setRfEdges(nextEdges);
+    if (nextNodes.length > 0 && autoFittedKeyRef.current !== `${currentProjectId}:${layoutMode}`) {
+      autoFittedKeyRef.current = `${currentProjectId}:${layoutMode}`;
+      window.setTimeout(() => {
+        void rfInstanceRef.current?.fitView({ padding: 0.2, maxZoom: 1.08, duration: 220 });
+      }, 60);
+    }
   }, [
     displayedNodes,
     displayedEdges,
@@ -957,6 +966,9 @@ export function TopologyPage({ project }: { project: Project | null }) {
                 nodeTypes={nodeTypes}
                 edgeTypes={edgeTypes}
                 connectionMode={ConnectionMode.Loose}
+                onInit={(inst) => {
+                  rfInstanceRef.current = inst;
+                }}
                 fitView
                 fitViewOptions={{ padding: 0.22, maxZoom: 1.12 }}
                 minZoom={0.2}

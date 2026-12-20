@@ -81,30 +81,37 @@ func (r *Router) resolveWithOverride(ctx context.Context, role, overrideProvider
 			return ResolvedRoute{}, fmt.Errorf("角色 %s 未指定模型且服务商 %s 未配置模型列表", role, provider.Name)
 		}
 	}
-	minTokens := 16384
-	if route.MaxTokens < minTokens {
-		route.MaxTokens = minTokens
-	}
+	// Do not cap output via max_tokens on role calls; let model + temperature govern generation.
+	route.MaxTokens = 0
 	return ResolvedRoute{Provider: provider, Route: route}, nil
 }
 
 func (r *Router) CompleteRole(ctx context.Context, projectID, chapterID, role, system string, messages []Message, jsonMode bool) (CompletionResult, error) {
-	return r.CompleteRoleWithOverride(ctx, projectID, chapterID, role, "", "", system, messages, jsonMode)
+	return r.completeRole(ctx, projectID, chapterID, role, "", "", system, messages, jsonMode, StreamCallbacks{})
+}
+
+func (r *Router) CompleteRoleWithCallbacks(ctx context.Context, projectID, chapterID, role, system string, messages []Message, jsonMode bool, cb StreamCallbacks) (CompletionResult, error) {
+	return r.completeRole(ctx, projectID, chapterID, role, "", "", system, messages, jsonMode, cb)
 }
 
 func (r *Router) CompleteRoleWithOverride(ctx context.Context, projectID, chapterID, role, overrideProviderID, overrideModel, system string, messages []Message, jsonMode bool) (CompletionResult, error) {
+	return r.completeRole(ctx, projectID, chapterID, role, overrideProviderID, overrideModel, system, messages, jsonMode, StreamCallbacks{})
+}
+
+func (r *Router) completeRole(ctx context.Context, projectID, chapterID, role, overrideProviderID, overrideModel, system string, messages []Message, jsonMode bool, cb StreamCallbacks) (CompletionResult, error) {
 	resolved, err := r.resolveWithOverride(ctx, role, overrideProviderID, overrideModel)
 	if err != nil {
 		return CompletionResult{}, err
 	}
-	res, err := r.client.Complete(ctx, resolved.Provider, CompletionRequest{
-		Model:       resolved.Route.Model,
-		System:      system,
-		Messages:    messages,
-		Temperature: resolved.Route.Temperature,
-		MaxTokens:   resolved.Route.MaxTokens,
-		JSONMode:    jsonMode,
-	})
+	res, err := r.client.CompleteWithCallbacks(ctx, resolved.Provider, CompletionRequest{
+		Model:           resolved.Route.Model,
+		System:          system,
+		Messages:        messages,
+		Temperature:     resolved.Route.Temperature,
+		MaxTokens:       resolved.Route.MaxTokens,
+		JSONMode:        jsonMode,
+		DisableThinking: role == "auditor" || role == "settler" || role == "planner",
+	}, cb)
 	if err != nil {
 		return res, err
 	}
@@ -122,11 +129,12 @@ func (r *Router) StreamRoleWithCallbacks(ctx context.Context, projectID, chapter
 		return CompletionResult{}, err
 	}
 	res, err := r.client.StreamWithCallbacks(ctx, resolved.Provider, CompletionRequest{
-		Model:       resolved.Route.Model,
-		System:      system,
-		Messages:    messages,
-		Temperature: resolved.Route.Temperature,
-		MaxTokens:   resolved.Route.MaxTokens,
+		Model:           resolved.Route.Model,
+		System:          system,
+		Messages:        messages,
+		Temperature:     resolved.Route.Temperature,
+		MaxTokens:       resolved.Route.MaxTokens,
+		DisableThinking: role == "reviser" || role == "writer",
 	}, cb)
 	if err != nil {
 		return res, err

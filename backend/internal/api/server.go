@@ -17,15 +17,18 @@ type Server struct {
 	store     *store.Store
 	router    *llm.Router
 	orch      *agent.Orchestrator
+	autoMgr   *agent.AutopilotManager
 	staticDir string
 	mux       *http.ServeMux
 }
 
 func NewServer(s *store.Store, r *llm.Router, staticDir string) *Server {
+	orch := agent.NewOrchestrator(s, r)
 	srv := &Server{
 		store:     s,
 		router:    r,
-		orch:      agent.NewOrchestrator(s, r),
+		orch:      orch,
+		autoMgr:   agent.NewAutopilotManager(s, orch),
 		staticDir: staticDir,
 		mux:       http.NewServeMux(),
 	}
@@ -45,6 +48,7 @@ func (s *Server) registerRoutes() {
 	// Projects
 	m.HandleFunc("GET /api/projects", s.handleListProjects)
 	m.HandleFunc("POST /api/projects", s.handleCreateProject)
+	m.HandleFunc("POST /api/projects/ai/ideate", s.handleAIProjectIdeate)
 	m.HandleFunc("GET /api/projects/{id}", s.handleGetProject)
 	m.HandleFunc("PUT /api/projects/{id}", s.handleUpdateProject)
 	m.HandleFunc("DELETE /api/projects/{id}", s.handleDeleteProject)
@@ -80,6 +84,11 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("PUT /api/hooks/{id}", s.handleUpdateHook)
 	m.HandleFunc("DELETE /api/hooks/{id}", s.handleDeleteHook)
 
+	m.HandleFunc("GET /api/projects/{id}/storylines", s.handleListStorylines)
+	m.HandleFunc("POST /api/projects/{id}/storylines", s.handleCreateStoryline)
+	m.HandleFunc("PUT /api/storylines/{id}", s.handleUpdateStoryline)
+	m.HandleFunc("DELETE /api/storylines/{id}", s.handleDeleteStoryline)
+
 	// Volumes & Chapters
 	m.HandleFunc("GET /api/projects/{id}/volumes", s.handleListVolumes)
 	m.HandleFunc("POST /api/projects/{id}/volumes", s.handleCreateVolume)
@@ -105,11 +114,16 @@ func (s *Server) registerRoutes() {
 	m.HandleFunc("POST /api/chapters/{id}/ai/write", s.handleAIWriteSSE)
 	m.HandleFunc("POST /api/chapters/{id}/ai/audit", s.handleAIAudit)
 	m.HandleFunc("POST /api/chapters/{id}/ai/revise", s.handleAIReviseSSE)
+	m.HandleFunc("POST /api/chapters/{id}/ai/surgical-fix", s.handleAISurgicalFix)
 	m.HandleFunc("POST /api/chapters/{id}/ai/inline", s.handleAIInlineSSE)
 	m.HandleFunc("POST /api/chapters/{id}/ai/continue", s.handleAIContinueSSE)
 	m.HandleFunc("POST /api/chapters/{id}/ai/settle", s.handleAISettle)
 	m.HandleFunc("POST /api/chapters/{id}/commit", s.handleCommitChapter)
 	m.HandleFunc("POST /api/projects/{id}/ai/autopilot", s.handleAIAutopilotSSE)
+	m.HandleFunc("POST /api/projects/{id}/autopilot/jobs", s.handleStartAutopilotJob)
+	m.HandleFunc("GET /api/projects/{id}/autopilot/jobs", s.handleListAutopilotJobs)
+	m.HandleFunc("POST /api/autopilot/jobs/{jobId}/cancel", s.handleCancelAutopilotJob)
+	m.HandleFunc("POST /api/autopilot/jobs/{jobId}/resume", s.handleResumeAutopilotJob)
 	m.HandleFunc("POST /api/projects/{id}/ai/style-clone", s.handleAIStyleClone)
 	m.HandleFunc("POST /api/chapters/{id}/ai/variants", s.handleAIDraftVariants)
 	m.HandleFunc("POST /api/projects/{id}/ai/deconstruct", s.handleAIBookDeconstruct)
@@ -178,11 +192,17 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	clean := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
 	target := filepath.Join(s.staticDir, clean)
 	if info, err := os.Stat(target); err == nil && !info.IsDir() {
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else if clean == "index.html" {
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		}
 		http.ServeFile(w, r, target)
 		return
 	}
 	indexPath := filepath.Join(s.staticDir, "index.html")
 	if _, err := os.Stat(indexPath); err == nil {
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		http.ServeFile(w, r, indexPath)
 		return
 	}

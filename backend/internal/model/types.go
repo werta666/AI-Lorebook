@@ -14,6 +14,29 @@ type Project struct {
 	UpdatedAt   string `json:"updated_at"`
 }
 
+type ProjectIdeateRequest struct {
+	Idea         string `json:"idea"`
+	Title        string `json:"title"`
+	Genre        string `json:"genre"`
+	Tone         string `json:"tone"`
+	POV          string `json:"pov"`
+	TargetWords  int    `json:"target_words"`
+	Prohibitions string `json:"prohibitions"`
+	StyleGuide   string `json:"style_guide"`
+	Brief        string `json:"brief"`
+}
+
+type ProjectIdeateResult struct {
+	Title        string `json:"title"`
+	Genre        string `json:"genre"`
+	Tone         string `json:"tone"`
+	POV          string `json:"pov"`
+	TargetWords  int    `json:"target_words"`
+	Prohibitions string `json:"prohibitions"`
+	StyleGuide   string `json:"style_guide"`
+	Brief        string `json:"brief"`
+}
+
 type WorldRule struct {
 	ID        string   `json:"id"`
 	ProjectID string   `json:"project_id"`
@@ -228,6 +251,36 @@ type NewTimelineEvent struct {
 	CausalParentID string   `json:"causal_parent_id"`
 }
 
+type StoryBeat struct {
+	Title         string `json:"title"`
+	Done          bool   `json:"done"`
+	ChapterNumber int    `json:"chapter_number,omitempty"`
+}
+
+type Storyline struct {
+	ID           string      `json:"id"`
+	ProjectID    string      `json:"project_id"`
+	Title        string      `json:"title"`
+	Kind         string      `json:"kind"`   // main, sub, char
+	Status       string      `json:"status"` // active, completed, paused
+	Summary      string      `json:"summary"`
+	Beats        []StoryBeat `json:"beats"`
+	Progress     int         `json:"progress"` // 0..100
+	CurrentState string      `json:"current_state"`
+	CharacterIDs []string    `json:"character_ids"`
+	SortOrder    int         `json:"sort_order"`
+	UpdatedAt    string      `json:"updated_at"`
+}
+
+type StorylineUpdate struct {
+	ID             string   `json:"id"`
+	Title          string   `json:"title,omitempty"`
+	CompletedBeats []string `json:"completed_beats,omitempty"`
+	Progress       *int     `json:"progress,omitempty"`
+	CurrentState   *string  `json:"current_state,omitempty"`
+	Status         *string  `json:"status,omitempty"`
+}
+
 type StateDiff struct {
 	ChapterSummary   string             `json:"chapter_summary"`
 	CharacterUpdates []CharacterUpdate  `json:"character_updates"`
@@ -239,6 +292,7 @@ type StateDiff struct {
 	TimelineEvents   []NewTimelineEvent `json:"timeline_events"`
 	HookUpdates      []HookUpdate       `json:"hook_updates"`
 	NewHooks         []PlotHook         `json:"new_hooks"`
+	StorylineUpdates []StorylineUpdate  `json:"storyline_updates,omitempty"`
 }
 
 type CommitResult struct {
@@ -483,6 +537,7 @@ type WalkContextSnapshot struct {
 	Skills         []Skill            `json:"skills"`
 	Quests         []WalkContextQuest `json:"quests"`
 	Ties           []WalkContextTie   `json:"ties"`
+	Storylines     []Storyline        `json:"storylines"`
 	OOCState       WalkSessionState   `json:"ooc_state"`
 }
 
@@ -640,5 +695,25 @@ type BiblePatchApplyResult struct {
 	Updated  int      `json:"updated"`
 	Deleted  int      `json:"deleted"`
 	Warnings []string `json:"warnings"`
+}
+
+type AutopilotJob struct {
+	ID                   string   `json:"id"`
+	ProjectID            string   `json:"project_id"`
+	Status               string   `json:"status"`
+	RequestJSON          string   `json:"-"`
+	Total                int      `json:"total"`
+	Completed            int      `json:"completed"`
+	CurrentChapterID     string   `json:"current_chapter_id"`
+	CurrentChapterNumber int      `json:"current_chapter_number"`
+	CurrentStage         string   `json:"current_stage"`
+	CompletedIDs         []string `json:"completed_ids"`
+	PausedChapterID      string   `json:"paused_chapter_id"`
+	PauseReason          string   `json:"pause_reason"`
+	ErrorMessage         string   `json:"error_message"`
+	Logs                 []string `json:"logs"`
+	LivePreview          string   `json:"live_preview,omitempty"`
+	CreatedAt            string   `json:"created_at"`
+	UpdatedAt            string   `json:"updated_at"`
 }
 

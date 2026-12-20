@@ -50,6 +50,7 @@ interface AppStore {
   uiTheme: UiTheme;
   currentProjectId: string;
   currentChapterId: string;
+  assistantOpen: boolean;
   toast: ToastState | null;
   variantJob: VariantJobState;
   bibleVersion: number;
@@ -57,6 +58,9 @@ interface AppStore {
   setUiTheme: (theme: UiTheme) => void;
   setProjectId: (id: string) => void;
   setChapterId: (id: string) => void;
+  setAssistantOpen: (open: boolean) => void;
+  toggleAssistant: () => void;
+  syncFromUrl: () => void;
   notify: (message: string, kind?: ToastState["kind"]) => void;
   clearToast: () => void;
   bumpBibleVersion: () => void;
@@ -71,10 +75,39 @@ interface AppStore {
   clearVariantJob: () => void;
 }
 
+const VALID_TABS: TabKey[] = ["projects", "bible", "topology", "outline", "logic", "walk", "studio", "settings"];
+
+function writeUrlState(tab: TabKey, projectId: string, chapterId: string, replace = false) {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  params.set("tab", tab);
+  if (projectId) params.set("project", projectId);
+  else params.delete("project");
+  if (chapterId && (tab === "studio" || tab === "walk" || tab === "outline")) {
+    params.set("chapter", chapterId);
+  } else {
+    params.delete("chapter");
+  }
+  const next = `${window.location.pathname}?${params.toString()}`;
+  const current = `${window.location.pathname}${window.location.search}`;
+  if (next === current) return;
+  if (replace) window.history.replaceState(null, "", next);
+  else window.history.pushState(null, "", next);
+}
+
 function initialTab(): TabKey {
-  const valid: TabKey[] = ["projects", "bible", "topology", "outline", "logic", "walk", "studio", "settings"];
   const q = new URLSearchParams(window.location.search).get("tab") as TabKey | null;
-  return q && valid.includes(q) ? q : "projects";
+  return q && VALID_TABS.includes(q) ? q : "projects";
+}
+
+function initialProjectId(): string {
+  const q = new URLSearchParams(window.location.search).get("project");
+  return q || localStorage.getItem("sf_project_id") || "";
+}
+
+function initialChapterId(): string {
+  const q = new URLSearchParams(window.location.search).get("chapter");
+  return q || localStorage.getItem("sf_chapter_id") || "";
 }
 
 function initialTheme(): UiTheme {
@@ -89,12 +122,17 @@ function initialTheme(): UiTheme {
 export const useAppStore = create<AppStore>((set, get) => ({
   activeTab: initialTab(),
   uiTheme: initialTheme(),
-  currentProjectId: localStorage.getItem("sf_project_id") ?? "",
-  currentChapterId: localStorage.getItem("sf_chapter_id") ?? "",
+  currentProjectId: initialProjectId(),
+  currentChapterId: initialChapterId(),
+  assistantOpen: false,
   toast: null,
   variantJob: INITIAL_VARIANT_JOB,
   bibleVersion: 0,
-  setTab: (activeTab) => set({ activeTab }),
+  setTab: (activeTab) => {
+    const s = get();
+    writeUrlState(activeTab, s.currentProjectId, s.currentChapterId, false);
+    set({ activeTab });
+  },
   setUiTheme: (uiTheme) => {
     localStorage.setItem("lb_ui_theme", uiTheme);
     if (typeof document !== "undefined") {
@@ -105,11 +143,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setProjectId: (currentProjectId) => {
     localStorage.setItem("sf_project_id", currentProjectId);
     localStorage.removeItem("sf_chapter_id");
+    writeUrlState(get().activeTab, currentProjectId, "", true);
     set({ currentProjectId, currentChapterId: "" });
   },
   setChapterId: (currentChapterId) => {
     localStorage.setItem("sf_chapter_id", currentChapterId);
+    writeUrlState(get().activeTab, get().currentProjectId, currentChapterId, true);
     set({ currentChapterId });
+  },
+  setAssistantOpen: (assistantOpen) => set({ assistantOpen }),
+  toggleAssistant: () => set((state) => ({ assistantOpen: !state.assistantOpen })),
+  syncFromUrl: () => {
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get("tab") as TabKey | null;
+    const p = params.get("project");
+    const c = params.get("chapter");
+    const next: Partial<AppStore> = {};
+    if (t && VALID_TABS.includes(t)) next.activeTab = t;
+    if (p !== null) next.currentProjectId = p;
+    if (c !== null) next.currentChapterId = c;
+    if (Object.keys(next).length > 0) set(next);
   },
   notify: (message, kind = "info") => {
     set({ toast: { message, kind } });

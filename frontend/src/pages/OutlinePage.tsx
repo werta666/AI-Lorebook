@@ -25,6 +25,7 @@ import type {
   PlotHook,
   Project,
   Skill,
+  Storyline,
   Volume,
   WorldRule,
 } from "../api/types";
@@ -37,7 +38,7 @@ type OutlineView = "storyboard" | "detail";
 
 function chapterStatusMeta(status: string) {
   const s = (status || "").toLowerCase();
-  if (s === "canon") {
+  if (s === "committed" || s === "canon") {
     return { label: "已定稿", pill: "bg-emerald-50 text-emerald-700 border-emerald-200", bar: "bg-emerald-500" };
   }
   if (s === "audited") {
@@ -62,6 +63,12 @@ export function OutlinePage({ project }: { project: Project | null }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [hooks, setHooks] = useState<PlotHook[]>([]);
   const [rules, setRules] = useState<WorldRule[]>([]);
+  const [storylines, setStorylines] = useState<Storyline[]>([]);
+  const [slOpen, setSlOpen] = useState(false);
+  const [slTitle, setSlTitle] = useState("");
+  const [slKind, setSlKind] = useState<"main" | "sub" | "character">("main");
+  const [slBeatsText, setSlBeatsText] = useState("");
+  const [slCharIds, setSlCharIds] = useState<string[]>([]);
 
   const [newVolTitle, setNewVolTitle] = useState("");
   const [newChTitle, setNewChTitle] = useState("");
@@ -88,7 +95,7 @@ export function OutlinePage({ project }: { project: Project | null }) {
   const loadAll = async () => {
     if (!project) return;
     try {
-      const [vs, cs, chs, its, sks, hks, rls] = await Promise.all([
+      const [vs, cs, chs, its, sks, hks, rls, sls] = await Promise.all([
         api.listVolumes(project.id),
         api.listChapters(project.id),
         api.listCharacters(project.id),
@@ -96,6 +103,7 @@ export function OutlinePage({ project }: { project: Project | null }) {
         api.listSkills(project.id),
         api.listHooks(project.id),
         api.listRules(project.id),
+        api.listStorylines(project.id),
       ]);
       setVolumes((vs ?? []).slice().sort((a, b) => a.sort_order - b.sort_order));
       setChapters((cs ?? []).slice().sort((a, b) => a.chapter_number - b.chapter_number));
@@ -104,6 +112,7 @@ export function OutlinePage({ project }: { project: Project | null }) {
       setSkills(sks ?? []);
       setHooks(hks ?? []);
       setRules(rls ?? []);
+      setStorylines(sls ?? []);
       if (cs.length > 0 && (!selected || !cs.some((c) => c.id === selected.id))) {
         setSelected(cs[0]);
       }
@@ -119,6 +128,59 @@ export function OutlinePage({ project }: { project: Project | null }) {
   useEffect(() => {
     if (bibleVersion > 0) void loadAll();
   }, [bibleVersion]);
+
+  const addStoryline = async () => {
+    if (!project || !slTitle.trim()) return;
+    const beatTitles = slBeatsText
+      .split(/[→\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      await api.createStoryline(project.id, {
+        title: slTitle.trim(),
+        kind: slKind,
+        beats: beatTitles.map((title) => ({ title, done: false })),
+        character_ids: slCharIds,
+      });
+      setSlTitle("");
+      setSlBeatsText("");
+      setSlCharIds([]);
+      setSlOpen(false);
+      notify("故事线已创建", "success");
+      await loadAll();
+    } catch (e) {
+      notify((e as Error).message, "error");
+    }
+  };
+
+  const toggleStorylineBeat = async (sl: Storyline, idx: number) => {
+    const nextBeats = (sl.beats ?? []).map((b, i) => (i === idx ? { ...b, done: !b.done } : b));
+    try {
+      const updated = await api.updateStoryline(sl.id, { beats: nextBeats });
+      setStorylines((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (e) {
+      notify((e as Error).message, "error");
+    }
+  };
+
+  const saveStorylineState = async (sl: Storyline, currentState: string) => {
+    if (currentState === sl.current_state) return;
+    try {
+      const updated = await api.updateStoryline(sl.id, { current_state: currentState });
+      setStorylines((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (e) {
+      notify((e as Error).message, "error");
+    }
+  };
+
+  const removeStoryline = async (id: string) => {
+    try {
+      await api.deleteStoryline(id);
+      setStorylines((prev) => prev.filter((item) => item.id !== id));
+    } catch (e) {
+      notify((e as Error).message, "error");
+    }
+  };
 
   const charMap = useMemo(() => {
     const m = new Map<string, Character>();
@@ -563,6 +625,160 @@ export function OutlinePage({ project }: { project: Project | null }) {
               </div>
             </div>
           </div>
+
+          {/* Storyline Progress Ledger */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-indigo-600" />
+                <span className="text-sm font-bold text-slate-900">故事线进度账本</span>
+                <span className="text-xs text-slate-500">按节点勾选推进，自动计算完成度并注入写手/入戏上下文</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSlOpen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <Plus className="w-3.5 h-3.5" /> {slOpen ? "收起新建" : "新建故事线"}
+              </button>
+            </div>
+
+            {slOpen && (
+              <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 space-y-2.5">
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    value={slTitle}
+                    onChange={(e) => setSlTitle(e.target.value)}
+                    placeholder="故事线名称（如：执灯阁验油与鬼市血契）"
+                    className="flex-1 min-w-[200px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                  <select
+                    value={slKind}
+                    onChange={(e) => setSlKind(e.target.value as "main" | "sub" | "character")}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="main">主线</option>
+                    <option value="sub">支线</option>
+                    <option value="character">角色线</option>
+                  </select>
+                </div>
+                <input
+                  value={slBeatsText}
+                  onChange={(e) => setSlBeatsText(e.target.value)}
+                  placeholder="有序节点（用 → 或换行分隔，如：察觉灵油异样 → 潜入鬼市当铺 → 识破周玄灭口暗线）"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                />
+                {chars.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500">关联人物：</span>
+                    {chars.map((c) => {
+                      const active = slCharIds.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() =>
+                            setSlCharIds((prev) =>
+                              active ? prev.filter((id) => id !== c.id) : [...prev, c.id],
+                            )
+                          }
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium border transition-colors ${
+                            active
+                              ? "border-indigo-600 bg-indigo-600 text-white"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-indigo-300"
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => void addStoryline()}
+                    className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    保存故事线
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {storylines.length === 0 ? (
+              <p className="text-xs text-slate-400">暂无故事线，点击右上角「新建故事线」拆解主线/支线节点。</p>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {storylines.map((sl) => (
+                  <div key={sl.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="lb-chip-blue shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                          {sl.kind === "main" ? "主线" : sl.kind === "character" ? "角色线" : "支线"}
+                        </span>
+                        <span className="truncate text-xs font-bold text-slate-900">{sl.title}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            sl.progress >= 100 ? "lb-chip-green" : "lb-chip-blue"
+                          }`}
+                        >
+                          {sl.progress}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void removeStoryline(sl.id)}
+                          title="删除故事线"
+                          className="text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className={`h-full transition-all ${sl.progress >= 100 ? "bg-emerald-500" : "bg-indigo-600"}`}
+                        style={{ width: `${Math.min(100, Math.max(0, sl.progress))}%` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {(sl.beats ?? []).map((b, idx) => (
+                        <button
+                          key={`${sl.id}-b-${idx}`}
+                          type="button"
+                          onClick={() => void toggleStorylineBeat(sl, idx)}
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                            b.done ? "lb-chip-green line-through opacity-80" : "lb-chip-neutral hover:opacity-80"
+                          }`}
+                        >
+                          {b.done ? "✓ " : "○ "}
+                          {b.title}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <input
+                        defaultValue={sl.current_state}
+                        onBlur={(e) => void saveStorylineState(sl, e.target.value)}
+                        placeholder="当前一句话进展（失去焦点自动保存）"
+                        className="flex-1 min-w-[160px] rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-700 focus:border-indigo-500 focus:outline-none"
+                      />
+                      {(sl.character_ids ?? []).length > 0 && (
+                        <span className="text-[10px] text-slate-500">
+                          人物：{sl.character_ids.map((id) => charMap.get(id)?.name ?? id).join("、")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
           {/* Volume Storyboard Lanes */}
           {volumes.map((v) => {

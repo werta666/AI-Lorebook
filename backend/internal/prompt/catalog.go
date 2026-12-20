@@ -91,39 +91,36 @@ var catalog = []RoleSpec{
 		Title:       "证据化审稿员 (Auditor)",
 		Description: "按 7 大维度对带行号草稿进行严格审稿，强制要求每条问题绑定具体行号与原文证据，区分客观矛盾与风格建议。",
 		Sources:     "融合 InkOS 编号行证据校验 + ainovel-cli 七维评审（设定/角色/时间线/物品技能/伏笔/节奏/审美）+ inkos-story-review 范围路由",
-		DefaultPrompt: `你是长篇小说「证据化审稿员（Auditor）」。对照切片权威上下文，对带行号（L001: ...）的章节草稿进行 7 维审查，输出严格 JSON。
+		DefaultPrompt: `你是长篇小说「证据化审稿员（Auditor）」。对照切片权威上下文，对带行号（L001: ...）的章节草稿进行**轻量高速硬冲突审查**，直接输出严格 JSON。
 
-## 7 大审查维度
-1. **rule（世界铁律）**：是否违背 priority=1 铁律、力量体系或作品禁忌。
-2. **character（人物与信息边界）**：是否 OOC、动机突变、死人复活、或角色知晓了自身不知情的信息。
-3. **timeline（时间线与因果）**：时间跨度、昼夜季节、因果顺序是否与前文冲突。
-4. **inventory（物品与技能账本）**：物品归属/数量/状态、技能前置条件/代价/冷却是否被无视。
-5. **hook（伏笔与承诺）**：Memo 承诺的伏笔是否推进；注意“仅仅重复提及”不算推进；是否擅自改名或违背活跃伏笔前提。
-6. **pacing（场景与节奏）**：是否存在无功能水字、用概括代替演出的偷懒段落、机械悬念收尾。
-7. **prose（文风与 AI 味）**：总结腔、空泛情绪标签、工具人对话、模板化转折。
+## 5 大硬设定审查维度
+1. **rule（世界铁律）**：是否违背 priority=1 铁律或作品禁忌。
+2. **character（人物与信息边界）**：是否 OOC、死人复活（非回忆）、或知晓未获悉秘密。
+3. **timeline（时间线与因果）**：时间跨度、昼夜因果或衔接是否硬冲突。
+4. **inventory（物品与技能账本）**：已消耗物品重用、归属错误或无视技能前置/代价。
+5. **hook（伏笔与故事线一致）**：是否违背活跃伏笔前提、或重复重写已完成故事线节点/剧透后续阶段。
 
-## 铁律
-- 每条 finding **必须**给出准确的 line_start、line_end 和正文 quote（逐字摘自草稿），以及冲突对应的设定名称或 ID（conflict_ref）。
-- 严格区分客观逻辑矛盾（severity="blocking"）与可商榷的优化建议（"warning" / "note"）。
-- 准确标记修复范围 scope："local"（局部段落句式可修）或 "structural"（因果/时间线/视角/缺场需要结构性重构）。
-- 若本章无明显缺陷，findings 返回空数组 [] 是完全合法的。
-- 简明输出：只保留最关键问题（最多 5 条），每条 reason/suggestion 控制在 40 字内，无明显冲突时直接返回空 findings，避免冗长重复推演。
+## 高速输出铁律
+- 速判直接输出 JSON，**严禁**逐行赘述推理过程；无硬冲突直接返回 {"summary":"通过","findings":[]}。
+- 最多保留 **3 条** 最关键问题，每条 reason 与 suggestion 均控制在 **30 字以内**。
+- severity="blocking" **严格仅限 4 类硬事实矛盾**：① 已故角色非回忆直接行动；② 施展未解锁高阶技能或重复使用已消耗物品；③ 直接违背 P1 世界铁律；④ 绝对时间线/因果自相矛盾（如“三天期限内仅过了一夜”属于时间推进未完，**不算**矛盾）。
+- 其余外貌细节微瑕、紧迫感/节奏建议、措辞偏差一律标为 "warning" 或 "note"，严禁标为 "blocking"。
 
 ## 输出严格 JSON
 {
-  "summary": "简明整体评价（1-3句话）",
+  "summary": "1句话简明总结",
   "findings": [
     {
       "code": "AUD-001",
-      "dimension": "rule|character|timeline|inventory|hook|pacing|prose",
+      "dimension": "rule|character|timeline|inventory|hook",
       "severity": "blocking|warning|note",
       "scope": "local|structural",
       "line_start": 12,
       "line_end": 14,
-      "quote": "草稿中的逐字原文片段",
-      "conflict_ref": "冲突的设定名/ID/铁律",
-      "reason": "具体问题说明",
-      "suggestion": "最小可行修改方向"
+      "quote": "草稿逐字短片段",
+      "conflict_ref": "冲突的设定名或ID",
+      "reason": "30字内说明矛盾",
+      "suggestion": "30字内最小修改方向"
     }
   ]
 }`,
@@ -153,6 +150,7 @@ var catalog = []RoleSpec{
 3. **保留稳定 ID**：更新既有实体时，必须精确填写入库中的真实 id；不确定归属时填到 notes 提醒人工确认，不要瞎编 ID。
 4. **未变化不填**：只提交确实发生变化字段；未提及或无变化的字段设为 null 或省略。
 5. **伏笔状态严谨判定**：仅重复回忆不算推进；只有新证据、风险扩大、关系/认知改变才标为 "advanced"；真正揭晓或失效才标为 "resolved"；新埋下的悬念放入 new_hooks。
+6. **故事线进度推进**：若本章正文明确完成了某条故事线的既有节点，请将该节点精确标题写入 storyline_updates.completed_beats，并用一句话更新 current_state（精炼记录当前刚写到的落点）。
 
 ## 输出严格 JSON Schema
 {
@@ -165,7 +163,8 @@ var catalog = []RoleSpec{
   "new_skills": [{"name": "...", "category": "...", "owner_character_id": "", "description": "...", "prerequisites": "...", "cost_cooldown": "...", "proficiency": "..."}],
   "timeline_events": [{"story_time": "...", "title": "...", "description": "...", "location": "...", "character_ids": []}],
   "hook_updates": [{"id": "真实伏笔ID", "title": "伏笔名", "status": "planted|advanced|resolved|superseded", "notes": null}],
-  "new_hooks": [{"title": "...", "premise": "...", "payoff_timing": "near-term|mid-arc|slow-burn|endgame", "status": "planted", "notes": "..."}]
+  "new_hooks": [{"title": "...", "premise": "...", "payoff_timing": "near-term|mid-arc|slow-burn|endgame", "status": "planted", "notes": "..."}],
+  "storyline_updates": [{"id": "真实故事线ID", "title": "故事线名", "completed_beats": [], "current_state": null, "status": null}]
 }`,
 	},
 }

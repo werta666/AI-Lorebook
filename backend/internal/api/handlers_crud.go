@@ -362,6 +362,55 @@ func (s *Server) handleDeleteHook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
+// --- Storylines ---
+
+func (s *Server) handleListStorylines(w http.ResponseWriter, r *http.Request) {
+	out, err := s.store.ListStorylines(r.Context(), r.PathValue("id"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleCreateStoryline(w http.ResponseWriter, r *http.Request) {
+	var req model.Storyline
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.ProjectID = r.PathValue("id")
+	out, err := s.store.CreateStoryline(r.Context(), req)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+func (s *Server) handleUpdateStoryline(w http.ResponseWriter, r *http.Request) {
+	var req model.Storyline
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.ID = r.PathValue("id")
+	out, err := s.store.UpdateStoryline(r.Context(), req)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDeleteStoryline(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.DeleteStoryline(r.Context(), r.PathValue("id")); err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
 // --- Volumes & Chapters ---
 
 func (s *Server) handleListVolumes(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +461,7 @@ func (s *Server) handleDeleteVolume(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListChapters(w http.ResponseWriter, r *http.Request) {
-	out, err := s.store.ListChapters(r.Context(), r.PathValue("id"))
+	out, err := s.store.ListChapterMetas(r.Context(), r.PathValue("id"))
 	if err != nil {
 		handleStoreErr(w, err)
 		return

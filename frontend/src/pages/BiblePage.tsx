@@ -34,6 +34,7 @@ import type {
   WorldRule,
 } from "../api/types";
 import { useAppStore } from "../store/useAppStore";
+import { statusLabel } from "../utils/statusLabels";
 import { EmptyState } from "../components/EmptyState";
 import { FactionOrgTree } from "../components/FactionOrgTree";
 
@@ -173,6 +174,17 @@ export function BiblePage({ project }: { project: Project | null }) {
   const [snapshots, setSnapshots] = useState<StateSnapshot[]>([]);
   const [selectedSnapshot, setSelectedSnapshot] = useState<StateSnapshot | null>(null);
   const [loadingSnapshots, setLoadingSnapshots] = useState(false);
+
+  const { setAssistantOpen } = useAppStore();
+
+  useEffect(() => {
+    if (!snapshotModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSnapshotModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [snapshotModalOpen]);
 
   const loadAll = useCallback(async () => {
     if (!currentProjectId) return;
@@ -582,8 +594,8 @@ export function BiblePage({ project }: { project: Project | null }) {
     <div className="max-w-7xl mx-auto px-6 py-6 space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight break-words">
             {projectTitle ? `${projectTitle} · 结构化设定圣经` : "结构化设定圣经"}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -591,11 +603,11 @@ export function BiblePage({ project }: { project: Project | null }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={openSnapshots}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 shadow-xs transition"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 shadow-xs transition"
           >
             <History className="w-4 h-4 text-slate-500" />
             按章状态回溯
@@ -603,7 +615,7 @@ export function BiblePage({ project }: { project: Project | null }) {
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-xs transition"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-xs transition"
           >
             <Plus className="w-4 h-4" />
             新增条目
@@ -662,6 +674,33 @@ export function BiblePage({ project }: { project: Project | null }) {
         <div className="py-20 flex items-center justify-center text-sm text-slate-500">
           <Loader2 className="w-5 h-5 animate-spin mr-2 text-indigo-500" />
           加载设定数据中...
+        </div>
+      ) : (tabs.find((t) => t.key === activeTab)?.count ?? 0) === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[var(--lb-border-strong)] bg-[var(--lb-surface)] px-6 py-16 text-center">
+          <p className="text-sm font-semibold text-[var(--lb-ink)]">
+            当前「{tabs.find((t) => t.key === activeTab)?.label ?? "设定"}」尚无条目
+          </p>
+          <p className="mt-1.5 text-xs text-[var(--lb-ink-muted)]">
+            可手动新增第一条核心设定，或唤醒顶栏「设定助手」对话式批量构筑。
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--lb-ai)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--lb-ai-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              新增第一条设定
+            </button>
+            <button
+              type="button"
+              onClick={() => setAssistantOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--lb-border)] bg-[var(--lb-elevated)] px-4 py-2 text-xs font-medium text-[var(--lb-ink)] hover:border-[var(--lb-ai-border)]"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--lb-ai)]" />
+              用设定助手构筑
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -2076,8 +2115,17 @@ export function BiblePage({ project }: { project: Project | null }) {
 
       {/* Snapshot Replay Modal */}
       {snapshotModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+        <div
+          onClick={() => setSnapshotModalOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="按章状态快照回溯"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden"
+          >
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <History className="w-4 h-4 text-indigo-600" />
@@ -2165,7 +2213,7 @@ export function BiblePage({ project }: { project: Project | null }) {
                               {c.name} · {c.power_level || "未知境界"}
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">
-                              {c.location} · {c.status}
+                              {c.location || "未知位置"} · {statusLabel(c.status, "活跃")}
                             </div>
                           </div>
                         ))}

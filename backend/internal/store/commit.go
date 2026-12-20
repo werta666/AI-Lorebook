@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"storyforge/backend/internal/model"
 )
@@ -165,6 +166,16 @@ func (s *Store) CommitChapter(ctx context.Context, chapterID string, diff model.
 			}
 		}
 
+		for _, su := range diff.StorylineUpdates {
+			applied, err := applyStorylineUpdate(ctx, tx, ch.ProjectID, su, ch.ChapterNumber, now)
+			if err != nil {
+				return err
+			}
+			if !applied {
+				result.Warnings = append(result.Warnings, "storyline not found for update: "+nonEmptyFirst(su.Title, su.ID))
+			}
+		}
+
 		// 3. Revision record
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO chapter_revisions (id, chapter_id, kind, content, word_count, note, created_at)
@@ -182,6 +193,19 @@ func (s *Store) CommitChapter(ctx context.Context, chapterID string, diff model.
 			INSERT INTO state_snapshots (id, project_id, chapter_id, chapter_number, snapshot_json, created_at)
 			VALUES (?, ?, ?, ?, ?, ?)`,
 			NewID(), ch.ProjectID, ch.ID, ch.ChapterNumber, snapBytes, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM state_snapshots
+			WHERE project_id = ?
+			  AND chapter_number % 20 != 0
+			  AND id NOT IN (
+			    SELECT id FROM state_snapshots
+			    WHERE project_id = ?
+			    ORDER BY chapter_number DESC, created_at DESC
+			    LIMIT 20
+			  )`,
+			ch.ProjectID, ch.ProjectID); err != nil {
 			return err
 		}
 
@@ -323,6 +347,57 @@ func applyHookUpdate(ctx context.Context, tx *sql.Tx, projectID string, u model.
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE plot_hooks SET status=?, planted_chapter=?, last_advanced_chapter=?, resolved_chapter=?, notes=?, updated_at=? WHERE id=?`,
 		status, planted, lastAdv, resolved, notes, now, u.ID)
+	return true, err
+}
+
+func applyStorylineUpdate(ctx context.Context, tx *sql.Tx, projectID string, u model.StorylineUpdate, chapterNum int, now string) (bool, error) {
+	var row *sql.Row
+	if u.ID != "" {
+		row = tx.QueryRowContext(ctx, `
+			SELECT id, project_id, title, kind, status, summary, beats, progress, current_state, character_ids, sort_order, updated_at
+			FROM storylines WHERE id=? AND project_id=?`, u.ID, projectID)
+	} else if strings.TrimSpace(u.Title) != "" {
+		row = tx.QueryRowContext(ctx, `
+			SELECT id, project_id, title, kind, status, summary, beats, progress, current_state, character_ids, sort_order, updated_at
+			FROM storylines WHERE title=? AND project_id=? LIMIT 1`, strings.TrimSpace(u.Title), projectID)
+	} else {
+		return false, nil
+	}
+	sl, err := scanStoryline(row)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, doneTitle := range u.CompletedBeats {
+		dt := strings.TrimSpace(doneTitle)
+		if dt == "" {
+			continue
+		}
+		for i := range sl.Beats {
+			bt := strings.TrimSpace(sl.Beats[i].Title)
+			if bt == dt || (len([]rune(dt)) >= 2 && strings.Contains(bt, dt)) {
+				sl.Beats[i].Done = true
+				if sl.Beats[i].ChapterNumber == 0 {
+					sl.Beats[i].ChapterNumber = chapterNum
+				}
+			}
+		}
+	}
+	if u.Progress != nil && len(sl.Beats) == 0 {
+		sl.Progress = *u.Progress
+	}
+	if u.CurrentState != nil && strings.TrimSpace(*u.CurrentState) != "" {
+		sl.CurrentState = strings.TrimSpace(*u.CurrentState)
+	}
+	if u.Status != nil && *u.Status != "" {
+		sl.Status = *u.Status
+	}
+	NormalizeStoryline(&sl)
+	_, err = tx.ExecContext(ctx, `
+		UPDATE storylines SET beats=?, progress=?, current_state=?, status=?, updated_at=? WHERE id=?`,
+		marshalJSON(sl.Beats), sl.Progress, sl.CurrentState, sl.Status, now, sl.ID)
 	return true, err
 }
 

@@ -57,7 +57,7 @@ export function SettingsPage({ project }: { project: Project | null }) {
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [showPerRole, setShowPerRole] = useState(false);
-  const [showAdvancedParams, setShowAdvancedParams] = useState(false);
+  const [showAdvancedParams, setShowAdvancedParams] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [newProv, setNewProv] = useState({
@@ -466,7 +466,7 @@ export function SettingsPage({ project }: { project: Project | null }) {
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900"
               >
                 <Sliders className="h-3.5 w-3.5 text-indigo-600" />
-                <span>按环节分别指定模型（高级省钱模式）</span>
+                <span>按环节分别指定模型与温度（仅用温度控制输出）</span>
                 {showPerRole ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               </button>
 
@@ -480,7 +480,7 @@ export function SettingsPage({ project }: { project: Project | null }) {
                         onChange={(e) => setShowAdvancedParams(e.target.checked)}
                         className="accent-indigo-600"
                       />
-                      显示温度 / 最大长度
+                      显示创意温度
                     </label>
                     <button
                       type="button"
@@ -526,31 +526,23 @@ export function SettingsPage({ project }: { project: Project | null }) {
                             </select>
 
                             {showAdvancedParams && (
-                              <>
+                              <label className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                                <span>温度</span>
                                 <input
                                   type="number"
                                   step="0.1"
-                                  title="创意温度"
+                                  min="0"
+                                  max="2"
+                                  title="创意温度（不限制输出长度，仅由温度控制发散度）"
                                   value={r.temperature}
                                   onChange={(e) => {
                                     const copy = [...routes];
                                     copy[idx] = { ...r, temperature: Number(e.target.value) };
                                     setRoutes(copy);
                                   }}
-                                  className="w-16 rounded border border-slate-200 px-2 py-1"
+                                  className="w-16 rounded border border-slate-200 px-2 py-1 text-xs"
                                 />
-                                <input
-                                  type="number"
-                                  title="MaxTokens"
-                                  value={r.max_tokens}
-                                  onChange={(e) => {
-                                    const copy = [...routes];
-                                    copy[idx] = { ...r, max_tokens: Number(e.target.value) };
-                                    setRoutes(copy);
-                                  }}
-                                  className="w-20 rounded border border-slate-200 px-2 py-1"
-                                />
-                              </>
+                              </label>
                             )}
                           </div>
                         </div>

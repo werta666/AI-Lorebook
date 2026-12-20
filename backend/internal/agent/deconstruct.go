@@ -116,7 +116,7 @@ func (o *Orchestrator) ApplyDeconstructToProject(ctx context.Context, projectID 
 		return model.Volume{}, nil, err
 	}
 
-	existingChaps, err := o.store.ListChapters(ctx, projectID)
+	existingChaps, err := o.store.ListChapterMetas(ctx, projectID)
 	if err != nil {
 		return createdVol, nil, err
 	}

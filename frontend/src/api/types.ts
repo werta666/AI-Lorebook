@@ -169,6 +169,14 @@ export interface HookUpdate {
   notes?: string | null;
 }
 
+export interface StorylineUpdate {
+  id: string;
+  title?: string;
+  completed_beats?: string[];
+  current_state?: string | null;
+  status?: "active" | "paused" | "completed" | string | null;
+}
+
 export interface NewTimelineEvent {
   story_time: string;
   title: string;
@@ -189,6 +197,7 @@ export interface StateDiff {
   timeline_events: NewTimelineEvent[];
   hook_updates: HookUpdate[];
   new_hooks: Partial<PlotHook>[];
+  storyline_updates?: StorylineUpdate[];
 }
 
 export interface Chapter {
@@ -454,6 +463,25 @@ export interface WalkContextTie {
   label: string;
 }
 
+export interface StoryBeat {
+  title: string;
+  done: boolean;
+  chapter_number?: number;
+}
+
+export interface Storyline {
+  id: string;
+  project_id: string;
+  title: string;
+  kind: "main" | "sub" | "character" | string;
+  status: "active" | "paused" | "completed" | string;
+  beats: StoryBeat[];
+  progress: number;
+  current_state: string;
+  character_ids: string[];
+  updated_at: string;
+}
+
 export interface WalkContextSnapshot {
   chapter_number: number;
   chapter_title: string;
@@ -465,6 +493,7 @@ export interface WalkContextSnapshot {
   items: WalkContextItem[];
   skills: Skill[];
   quests: WalkContextQuest[];
+  storylines?: Storyline[];
   ties: WalkContextTie[];
   ooc_state: WalkSessionState;
 }
@@ -527,6 +556,38 @@ export interface AutopilotDoneEvent {
   paused: boolean;
   paused_chapter_id?: string;
   pause_reason?: string;
+}
+
+export interface AutopilotJobRequest {
+  chapter_ids: string[];
+  target_count?: number;
+  auto_roll_volume?: boolean;
+  chapters_per_volume?: number;
+  auto_fix_blocking: boolean;
+  skip_ai_audit?: boolean;
+  continue_on_residual?: boolean;
+  auto_commit: boolean;
+  force_replan: boolean;
+  instruction: string;
+}
+
+export interface AutopilotJob {
+  id: string;
+  project_id: string;
+  status: "running" | "paused" | "completed" | "failed" | "cancelled";
+  total: number;
+  completed: number;
+  current_chapter_id: string;
+  current_chapter_number: number;
+  current_stage: AutopilotStage | "";
+  completed_ids: string[];
+  paused_chapter_id: string;
+  pause_reason: string;
+  error_message: string;
+  logs: string[];
+  live_preview?: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface DraftVariant {

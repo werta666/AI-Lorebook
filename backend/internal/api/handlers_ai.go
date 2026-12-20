@@ -3,6 +3,7 @@ package api
 import (
 	"io"
 	"net/http"
+	"strings"
 
 	"storyforge/backend/internal/agent"
 	"storyforge/backend/internal/llm"
@@ -14,6 +15,20 @@ func (s *Server) handleContextPreview(w http.ResponseWriter, r *http.Request) {
 	out, err := prompt.BuildChapterContext(r.Context(), s.store, r.PathValue("id"), r.URL.Query().Get("q"))
 	if err != nil {
 		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleAIProjectIdeate(w http.ResponseWriter, r *http.Request) {
+	var req model.ProjectIdeateRequest
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := s.orch.RunProjectIdeate(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -111,6 +126,51 @@ func (s *Server) handleAIAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ch)
+}
+
+func (s *Server) handleAISurgicalFix(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FindingCodes []string `json:"finding_codes"`
+		Instruction  string   `json:"instruction"`
+	}
+	if err := decodeBody(r, &req); err != nil && err != io.EOF {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	chID := r.PathValue("id")
+	ch, err := s.store.GetChapter(r.Context(), chID)
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	if ch.AuditReport == nil || len(ch.AuditReport.Findings) == 0 {
+		writeError(w, http.StatusBadRequest, "请先执行审稿生成问题单")
+		return
+	}
+	var matched []model.AuditFinding
+	if len(req.FindingCodes) == 0 {
+		matched = ch.AuditReport.Findings
+	} else {
+		want := make(map[string]bool, len(req.FindingCodes))
+		for _, code := range req.FindingCodes {
+			want[code] = true
+		}
+		for _, f := range ch.AuditReport.Findings {
+			if want[f.Code] {
+				matched = append(matched, f)
+			}
+		}
+	}
+	if len(matched) == 0 {
+		writeError(w, http.StatusBadRequest, "未找到匹配的问题项")
+		return
+	}
+	updated, err := s.orch.RunSurgicalFix(r.Context(), chID, matched, req.Instruction, llm.StreamCallbacks{})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) handleAIReviseSSE(w http.ResponseWriter, r *http.Request) {
@@ -335,4 +395,49 @@ func (s *Server) handleGetProjectPacing(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, points)
+}
+
+func (s *Server) handleStartAutopilotJob(w http.ResponseWriter, r *http.Request) {
+	var req agent.AutopilotRequest
+	if err := decodeBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	job, err := s.autoMgr.Start(r.Context(), r.PathValue("id"), req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "已有运行中") {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, job)
+}
+
+func (s *Server) handleListAutopilotJobs(w http.ResponseWriter, r *http.Request) {
+	jobs, err := s.autoMgr.List(r.Context(), r.PathValue("id"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, jobs)
+}
+
+func (s *Server) handleCancelAutopilotJob(w http.ResponseWriter, r *http.Request) {
+	job, err := s.autoMgr.Cancel(r.Context(), r.PathValue("jobId"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+func (s *Server) handleResumeAutopilotJob(w http.ResponseWriter, r *http.Request) {
+	job, err := s.autoMgr.Resume(r.Context(), r.PathValue("jobId"))
+	if err != nil {
+		handleStoreErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
 }
